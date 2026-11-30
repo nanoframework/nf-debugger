@@ -20,6 +20,8 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         private int _timeoutMs;
         private byte _seq;
         private byte _lastTxSeq;
+        private SmpGroup _lastTxGroup;
+        private byte _lastTxCommandId;
         private bool _disposed;
 
         public int TimeoutMs
@@ -89,7 +91,16 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         {
             SendCommand(SmpOpCode.Read, SmpGroup.Image, (byte)ImageCommandId.State, EncodeEmptyMap(), ct);
 
-            return DecodeImageList(ReceiveFrame(ct).Payload);
+            byte[] payload = ReceiveFrame(ct).Payload;
+
+            SmpReturnCode rc = DecodeRc(payload);
+
+            if (rc != SmpReturnCode.Ok)
+            {
+                throw new InvalidOperationException($"The device refused to list the images: rc={rc}");
+            }
+
+            return DecodeImageList(payload);
         }
 
         public McumgrDeviceInfo GetDeviceInfo(CancellationToken ct = default)
@@ -114,11 +125,21 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             var txFrame = new McumgrSmpFrame(op, group, seq, id, payload);
 
             _lastTxSeq = seq;
+            _lastTxGroup = group;
+            _lastTxCommandId = id;
 
             _port.DiscardInBuffer();
 
             byte[] wireBytes = txFrame.ToWireBytes();
-            _port.Write(wireBytes, 0, wireBytes.Length);
+
+            try
+            {
+                _port.Write(wireBytes, 0, wireBytes.Length);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new McumgrTimeoutException("Timed out sending the command to the device.", ex);
+            }
         }
 
         private McumgrSmpFrame ReceiveFrame(CancellationToken ct)
@@ -135,15 +156,18 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                     buffer.Add((byte)_port.ReadByte());
                 }
 
-                if (McumgrSmpFrame.TryDecode(buffer.ToArray(), out McumgrSmpFrame rxFrame))
+                // a late reply to an earlier command is dropped, whatever follows it is kept
+                while (McumgrSmpFrame.TryDecode(buffer.ToArray(), out McumgrSmpFrame rxFrame, out int consumed))
                 {
-                    if (rxFrame.Header.Seq == _lastTxSeq)
+                    buffer.RemoveRange(0, consumed);
+
+                    if (rxFrame.Header.Seq == _lastTxSeq
+                        && rxFrame.Header.Op == SmpOpCode.ReadResponse
+                        && rxFrame.Header.Group == _lastTxGroup
+                        && rxFrame.Header.CommandId == _lastTxCommandId)
                     {
                         return rxFrame;
                     }
-
-                    // late reply to an earlier command: drop it and keep waiting
-                    buffer.Clear();
                 }
 
                 Thread.Sleep(20);
@@ -226,125 +250,9 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             return SmpReturnCode.Ok;
         }
 
-        internal static int DecodeIntField(
-            byte[] payload,
-            string fieldName)
-        {
-            if (payload == null || payload.Length == 0)
-            {
-                return 0;
-            }
-
-            try
-            {
-                var r = new CborReader(
-                    payload,
-                    CborConformanceMode.Lax);
-                r.ReadStartMap();
-
-                while (r.PeekState() != CborReaderState.EndMap)
-                {
-                    string key = r.ReadTextString();
-
-                    if (key == fieldName)
-                    {
-                        return (int)r.ReadInt64();
-                    }
-
-                    r.SkipValue();
-                }
-            }
-            catch
-            {
-                // ignore parsing errors and default to 0
-            }
-
-            return 0;
-        }
-
-        internal static bool TryDecodeIntField(
-            byte[] payload,
-            string fieldName,
-            out int value)
-        {
-            value = 0;
-
-            if (payload == null || payload.Length == 0)
-            {
-                return false;
-            }
-
-            try
-            {
-                var r = new CborReader(
-                    payload,
-                    CborConformanceMode.Lax);
-                r.ReadStartMap();
-
-                while (r.PeekState() != CborReaderState.EndMap)
-                {
-                    string key = r.ReadTextString();
-
-                    if (key == fieldName)
-                    {
-                        value = (int)r.ReadInt64();
-                        return true;
-                    }
-
-                    r.SkipValue();
-                }
-            }
-            catch
-            {
-                // ignore parsing errors
-            }
-
-            return false;
-        }
-
-        internal static string DecodeStringField(
-            byte[] payload,
-            string fieldName)
-        {
-            if (payload == null || payload.Length == 0)
-            {
-                return null;
-            }
-
-            try
-            {
-                var r = new CborReader(
-                    payload,
-                    CborConformanceMode.Lax);
-                r.ReadStartMap();
-
-                while (r.PeekState() != CborReaderState.EndMap)
-                {
-                    string key = r.ReadTextString();
-
-                    if (key == fieldName)
-                    {
-                        return r.ReadTextString();
-                    }
-
-                    r.SkipValue();
-                }
-            }
-            catch
-            {
-                // ignore parsing errors and default to null
-            }
-
-            return null;
-        }
-
         internal static McumgrParameters DecodeParameters(byte[] payload)
         {
-            var parameters = new McumgrParameters
-            {
-                // an error reply means the command isn't implemented
-                Supported = DecodeRc(payload) == SmpReturnCode.Ok,
-            };
+            var parameters = new McumgrParameters();
 
             if (payload == null || payload.Length == 0)
             {
@@ -363,11 +271,11 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                     switch (key)
                     {
                         case "buf_size":
-                            parameters.BufSize = (int)r.ReadInt64();
+                            parameters.BufSize = ReadInt32(r);
                             break;
 
                         case "buf_count":
-                            parameters.BufCount = (int)r.ReadInt64();
+                            parameters.BufCount = ReadInt32(r);
                             break;
 
                         default:
@@ -375,13 +283,31 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             break;
                     }
                 }
+
+                r.ReadEndMap();
+
+                // an error reply (e.g. ENOTSUP) means the command isn't implemented, but there's a responder
+                parameters.Supported = DecodeRc(payload) == SmpReturnCode.Ok;
             }
             catch
             {
-                // ignore parsing errors and return any successfully decoded values
+                // not a valid parameters reply
+                return new McumgrParameters();
             }
 
             return parameters;
+        }
+
+        private static int ReadInt32(CborReader reader)
+        {
+            long value = reader.ReadInt64();
+
+            if (value < 0 || value > int.MaxValue)
+            {
+                throw new OverflowException();
+            }
+
+            return (int)value;
         }
 
         internal static List<McumgrImageInfo> DecodeImageList(byte[] payload)
@@ -473,13 +399,14 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                     }
                 }
             }
-            catch
+            catch (Exception ex) when (ex is CborContentException || ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
             {
-                // ignore parsing errors and return any successfully decoded images
+                throw new InvalidOperationException("The image list reply is malformed.", ex);
             }
 
             return images;
         }
+
         internal static McumgrDeviceInfo DecodeDeviceInfo(byte[] payload)
         {
             var info = new McumgrDeviceInfo();

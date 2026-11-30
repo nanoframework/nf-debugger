@@ -1180,6 +1180,15 @@ rUCGwbCUDI0mxadJ3Bz4WxR6fyNpBK2yAinWEsikxqEt
 
             var device = (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex];
 
+            if (device.IsMcubootSmp)
+            {
+                // no wire protocol engine: show what the MCUboot SMP client reported
+                PrintMcubootSmpInfo(device);
+
+                (sender as Button).IsEnabled = true;
+
+                return;
+            }
 
             var targetInfo = device.DebugEngine.GetMonitorTargetInfo();
 

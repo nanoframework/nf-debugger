@@ -328,9 +328,9 @@ namespace nanoFramework.Tools.Debugger
 
         /// <summary>
         /// <see langword="false"/> if the device can't be switched to nanoBooter from here. That's the case of network devices:
-        /// nanoBooter has no network stack.
+        /// nanoBooter has no network stack. It's also the case of devices found running the MCUboot SMP client.
         /// </summary>
-        public bool SupportsNanoBooter => Transport != TransportType.TcpIp;
+        public bool SupportsNanoBooter => Transport != TransportType.TcpIp && !IsMcubootSmp;
 
         /// <summary>
         /// Get <see cref="INanoFrameworkDeviceInfo"/> from device.

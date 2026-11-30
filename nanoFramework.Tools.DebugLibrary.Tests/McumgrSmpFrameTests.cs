@@ -287,12 +287,19 @@ namespace nanoFramework.Tools.Debugger.Tests
             byte[] payload = new byte[] { 0x01, 0x02, 0x03 };
             byte[] wireBytes = new McumgrSmpFrame(header, payload).ToWireBytes();
 
-            // corrupt one byte in the middle of the frame - keep framing markers intact
-            // find the base64 content area and flip a character
-            int corruptAt = wireBytes.Length / 2;
-            wireBytes[corruptAt] ^= 0x04; // flip bits in a base64 char (stays ASCII-printable range)
+            Assert.IsTrue(McumgrSmpFrame.TryDecode(wireBytes, out _), "the unmodified frame must decode");
 
-            bool ok = McumgrSmpFrame.TryDecode(wireBytes, out _);
+            // change a payload byte, keep the original CRC, and encode it again
+            string b64 = Encoding.ASCII.GetString(wireBytes, 2, wireBytes.Length - 4);
+            byte[] raw = Convert.FromBase64String(b64);
+            raw[2 + SmpHeader.WireLength] ^= 0xFF;
+
+            byte[] corrupted = new byte[] { 0x06, 0x09 }
+                .Concat(Encoding.ASCII.GetBytes(Convert.ToBase64String(raw)))
+                .Concat(new byte[] { 0x0D, 0x0A })
+                .ToArray();
+
+            bool ok = McumgrSmpFrame.TryDecode(corrupted, out _);
             Assert.IsFalse(ok, "Corrupted frame must be rejected by CRC16 validation");
         }
 
@@ -351,11 +358,15 @@ namespace nanoFramework.Tools.Debugger.Tests
         [TestMethod]
         public void EncodeDecodeFrame_LargePayloadRequiringManyFragments_RoundTrips()
         {
-            // 512 byte payload → raw = 524 bytes → base64 = 700 chars → 6 lines
-            var header  = new SmpHeader(SmpOpCode.Read, SmpGroup.Image, 1, (byte)ImageCommandId.State, 512);
-            byte[] payload = Enumerable.Range(0, 512).Select(i => (byte)(i & 0xFF)).ToArray();
+            // 1900 byte payload → raw = 1912 bytes → base64 = 2552 chars → 6 lines (5 x 508 + 12)
+            var header  = new SmpHeader(SmpOpCode.Read, SmpGroup.Image, 1, (byte)ImageCommandId.State, 1900);
+            byte[] payload = Enumerable.Range(0, 1900).Select(i => (byte)(i & 0xFF)).ToArray();
 
             byte[] wireBytes = new McumgrSmpFrame(header, payload).ToWireBytes();
+
+            Assert.AreEqual(1, CountMarker(wireBytes, (byte)SmpFrameMarker.StartByte1, (byte)SmpFrameMarker.StartByte2));
+            Assert.AreEqual(5, CountMarker(wireBytes, (byte)SmpFrameMarker.ContinuationByte1, (byte)SmpFrameMarker.ContinuationByte2));
+
             bool ok = McumgrSmpFrame.TryDecode(wireBytes, out McumgrSmpFrame decoded);
 
             Assert.IsTrue(ok);
@@ -374,6 +385,52 @@ namespace nanoFramework.Tools.Debugger.Tests
 
             int contMarkers = CountMarker(wireBytes, (byte)SmpFrameMarker.ContinuationByte1, (byte)SmpFrameMarker.ContinuationByte2);
             Assert.AreEqual(0, contMarkers, "single-fragment frame must not contain continuation markers");
+        }
+
+        [TestMethod]
+        public void TryDecode_MalformedFrameBeforeValidOne_StillDecodesTheValidOne()
+        {
+            var header = new SmpHeader(SmpOpCode.Read, SmpGroup.Os, 3, 0, 2);
+            byte[] payload = new byte[] { 0xA0, 0xA0 };
+            byte[] valid = new McumgrSmpFrame(header, payload).ToWireBytes();
+            byte[] garbage = new byte[] { 0x06, 0x09, (byte)'!', (byte)'!', (byte)'!', 0x0D, 0x0A };
+
+            bool ok = McumgrSmpFrame.TryDecode(garbage.Concat(valid).ToArray(), out McumgrSmpFrame decoded, out int consumed);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(payload, decoded.Payload);
+            Assert.AreEqual(garbage.Length + valid.Length, consumed);
+        }
+
+        [TestMethod]
+        public void TryDecode_TwoFrames_ReportsBytesConsumedByTheFirst()
+        {
+            byte[] first = new McumgrSmpFrame(SmpOpCode.Read, SmpGroup.Os, 1, 0, new byte[] { 0xA0 }).ToWireBytes();
+            byte[] second = new McumgrSmpFrame(SmpOpCode.Read, SmpGroup.Os, 2, 0, new byte[] { 0xA0 }).ToWireBytes();
+
+            bool ok = McumgrSmpFrame.TryDecode(first.Concat(second).ToArray(), out McumgrSmpFrame decoded, out int consumed);
+
+            Assert.IsTrue(ok);
+            Assert.AreEqual((byte)1, decoded.Header.Seq);
+            Assert.AreEqual(first.Length, consumed);
+        }
+
+        [TestMethod]
+        public void TryDecode_HeaderPayloadLengthMismatch_ReturnsFalse()
+        {
+            // header claims 5 payload bytes, there are 3
+            var header = new SmpHeader(SmpOpCode.Read, SmpGroup.Os, 0, 0, 5);
+            byte[] wireBytes = new McumgrSmpFrame(header, new byte[] { 1, 2, 3 }).ToWireBytes();
+
+            Assert.IsFalse(McumgrSmpFrame.TryDecode(wireBytes, out _));
+        }
+
+        [TestMethod]
+        public void ToWireBytes_PayloadTooLargeForLengthField_Throws()
+        {
+            var frame = new McumgrSmpFrame(SmpOpCode.Read, SmpGroup.Os, 0, 0, new byte[ushort.MaxValue]);
+
+            Assert.ThrowsExactly<InvalidOperationException>(() => frame.ToWireBytes());
         }
 
         private static int CountMarker(byte[] data, byte m1, byte m2)

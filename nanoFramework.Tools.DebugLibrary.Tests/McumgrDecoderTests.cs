@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Formats.Cbor;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using nanoFramework.Tools.Debugger.Mcumgr;
@@ -44,11 +45,47 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
-        public void DecodeParameters_GarbageDoesNotThrow()
+        public void DecodeParameters_GarbageIsNotSupported()
         {
             var parameters = McumgrClient.DecodeParameters(new byte[] { 0xFF, 0x01, 0x02 });
 
-            Assert.IsNotNull(parameters);
+            Assert.IsFalse(parameters.Supported);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_OutOfRangeValue_IsRejected()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("buf_size");
+            w.WriteUInt32(uint.MaxValue);
+            w.WriteEndMap();
+
+            var parameters = McumgrClient.DecodeParameters(w.Encode());
+
+            Assert.IsFalse(parameters.Supported);
+            Assert.AreEqual(0, parameters.BufSize);
+        }
+
+        [TestMethod]
+        public void DecodeImageList_MalformedAfterFirstImage_Throws()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("images");
+            w.WriteStartArray(2);
+            w.WriteStartMap(1);
+            w.WriteTextString("slot");
+            w.WriteInt32(0);
+            w.WriteEndMap();
+            w.WriteStartMap(1);
+            w.WriteTextString("slot");
+            w.WriteTextString("not a number");
+            w.WriteEndMap();
+            w.WriteEndArray();
+            w.WriteEndMap();
+
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeImageList(w.Encode()));
         }
 
         [TestMethod]

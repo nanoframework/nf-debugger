@@ -19,7 +19,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         /// <summary>Firmware version string.</summary>
         public string? Version { get; set; }
 
-        /// <summary>SHA-256 hash of the image.</summary>
+        /// <summary>Image digest reported by MCUboot. The algorithm and length depend on the bootloader configuration.</summary>
         public byte[]? Hash { get; set; }
 
         /// <summary>True if this image is currently executing.</summary>

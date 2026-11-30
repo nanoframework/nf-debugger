@@ -100,6 +100,13 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         public byte[] ToWireBytes()
         {
             byte[] headerBytes = Header.ToBytes();
+
+            // the total length (header + payload + CRC) travels in a 16-bit field
+            if (Payload.Length > ushort.MaxValue - SmpHeader.WireLength - CrcSize)
+            {
+                throw new InvalidOperationException("The payload is too large for an SMP frame.");
+            }
+
             int innerLen = headerBytes.Length + Payload.Length;
             byte[] inner = new byte[innerLen];
             Buffer.BlockCopy(headerBytes, 0, inner, 0, headerBytes.Length);
@@ -152,55 +159,95 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         /// </summary>
         public static bool TryDecode(
             byte[] data,
+            out McumgrSmpFrame frame) => TryDecode(data, out frame, out _);
+
+        /// <summary>
+        /// Attempts to decode a received byte sequence into a frame.
+        /// Returns <see langword="false"/> if the data is incomplete or corrupt.
+        /// </summary>
+        /// <param name="data">Received bytes.</param>
+        /// <param name="frame">The decoded frame.</param>
+        /// <param name="consumed">Number of bytes of <paramref name="data"/> that the frame took, so the caller can keep the rest.</param>
+        public static bool TryDecode(
+            byte[] data,
+            out McumgrSmpFrame frame,
+            out int consumed)
+        {
+            frame = null;
+            consumed = 0;
+
+            int pos = 0;
+
+            // each start marker begins a candidate frame: a malformed one doesn't hide a later valid one
+            while (pos < data.Length)
+            {
+                if (!IsMarker(data, pos, SmpFrameMarker.StartByte1, SmpFrameMarker.StartByte2))
+                {
+                    pos++;
+                    continue;
+                }
+
+                var b64 = new StringBuilder();
+                int candidateEnd = pos;
+                int p = pos;
+
+                // the start line plus its continuation lines
+                while (p < data.Length
+                       && (p == pos || IsMarker(data, p, SmpFrameMarker.ContinuationByte1, SmpFrameMarker.ContinuationByte2)))
+                {
+                    p += FramingMarkerSize;
+
+                    while (p < data.Length && data[p] != (byte)'\n')
+                    {
+                        if (data[p] != (byte)'\r')
+                        {
+                            b64.Append((char)data[p]);
+                        }
+
+                        p++;
+                    }
+
+                    if (p < data.Length)
+                    {
+                        // skip '\n'
+                        p++;
+                    }
+
+                    candidateEnd = p;
+                }
+
+                if (TryDecodeCandidate(b64.ToString(), out frame))
+                {
+                    consumed = candidateEnd;
+
+                    return true;
+                }
+
+                pos = candidateEnd;
+            }
+
+            return false;
+        }
+
+        private static bool IsMarker(
+            byte[] data,
+            int pos,
+            SmpFrameMarker first,
+            SmpFrameMarker second) => pos + 1 < data.Length
+                                      && data[pos] == (byte)first
+                                      && data[pos + 1] == (byte)second;
+
+        private static bool TryDecodeCandidate(
+            string b64str,
             out McumgrSmpFrame frame)
         {
             frame = null;
 
-            var b64 = new StringBuilder();
-            int pos = 0;
-
-            while (pos < data.Length)
-            {
-                bool isStart = pos + 1 < data.Length
-                    && data[pos] == (byte)SmpFrameMarker.StartByte1
-                    && data[pos + 1] == (byte)SmpFrameMarker.StartByte2;
-
-                bool isCont = pos + 1 < data.Length
-                    && data[pos] == (byte)SmpFrameMarker.ContinuationByte1
-                    && data[pos + 1] == (byte)SmpFrameMarker.ContinuationByte2;
-
-                if (isStart || isCont)
-                {
-                    pos += FramingMarkerSize;
-
-                    while (pos < data.Length && data[pos] != (byte)'\n')
-                    {
-                        if (data[pos] != (byte)'\r')
-                        {
-                            b64.Append((char)data[pos]);
-                        }
-
-                        pos++;
-                    }
-
-                    if (pos < data.Length)
-                    {
-                        // skip '\n'
-                        pos++;
-                    }
-                }
-                else
-                {
-                    pos++;
-                }
-            }
-
-            if (b64.Length == 0)
+            if (b64str.Length == 0)
             {
                 return false;
             }
 
-            string b64str = b64.ToString();
             int pad = (Base64PadBlock - b64str.Length % Base64PadBlock) % Base64PadBlock;
             b64str += new string('=', pad);
 
@@ -250,7 +297,15 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             byte[] payload = new byte[innerLen - SmpHeader.WireLength];
             Buffer.BlockCopy(inner, SmpHeader.WireLength, payload, 0, payload.Length);
 
-            frame = new McumgrSmpFrame(SmpHeader.FromBytes(headerBytes), payload);
+            SmpHeader header = SmpHeader.FromBytes(headerBytes);
+
+            if (header.PayloadLength != payload.Length)
+            {
+                return false;
+            }
+
+            frame = new McumgrSmpFrame(header, payload);
+
             return true;
         }
 
