@@ -113,6 +113,16 @@ rUCGwbCUDI0mxadJ3Bz4WxR6fyNpBK2yAinWEsikxqEt
 
             var device = (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex];
 
+            if (device.IsMcubootSmp)
+            {
+                // speaks SMP, not the wire protocol: just show what the MCUboot SMP client reported
+                PrintMcubootSmpInfo(device);
+
+                (sender as Button).IsEnabled = true;
+
+                return;
+            }
+
             if(device.DebugEngine == null)
             {
                 device.CreateDebugEngine(NanoSerialDevice.SafeDefaultTimeout);
@@ -158,6 +168,40 @@ rUCGwbCUDI0mxadJ3Bz4WxR6fyNpBK2yAinWEsikxqEt
             // enable button
             (sender as Button).IsEnabled = true;
 
+        }
+
+        private static void PrintMcubootSmpInfo(NanoDeviceBase device)
+        {
+            var smp = device.McubootSmpInfo;
+
+            Debug.WriteLine("");
+            Debug.WriteLine($"MCUboot SMP device: {device.Description}");
+
+            if (smp?.Parameters != null)
+            {
+                Debug.WriteLine($"MCUmgr parameters: supported={smp.Parameters.Supported} buf_size={smp.Parameters.BufSize} buf_count={smp.Parameters.BufCount}");
+            }
+
+            if (smp?.DeviceInfo != null)
+            {
+                Debug.WriteLine($"Target: {smp.DeviceInfo.TargetName}  CLR: {smp.DeviceInfo.ClrVersion}  OEM: {smp.DeviceInfo.OemInfo}");
+                Debug.WriteLine($"MCUboot: {smp.DeviceInfo.McubootVersion}  nanoMCUboot: {smp.DeviceInfo.NanoMcubootVersion}  deployment available: {smp.DeviceInfo.DeploymentAvailable}");
+            }
+
+            if (smp?.Images != null)
+            {
+                foreach (var image in smp.Images)
+                {
+                    Debug.WriteLine($"Image {image.Image} slot {image.Slot}: version {image.Version} active={image.Active} confirmed={image.Confirmed} pending={image.Pending} bootable={image.Bootable}");
+                }
+            }
+
+            if (!string.IsNullOrEmpty(smp?.ImageListError))
+            {
+                Debug.WriteLine($"Image list error: {smp.ImageListError}");
+            }
+
+            Debug.WriteLine("");
         }
 
         private void DebugEngine_OnProcessExit(object sender, EventArgs e)
@@ -1136,6 +1180,15 @@ rUCGwbCUDI0mxadJ3Bz4WxR6fyNpBK2yAinWEsikxqEt
 
             var device = (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex];
 
+            if (device.IsMcubootSmp)
+            {
+                // no wire protocol engine: show what the MCUboot SMP client reported
+                PrintMcubootSmpInfo(device);
+
+                (sender as Button).IsEnabled = true;
+
+                return;
+            }
 
             var targetInfo = device.DebugEngine.GetMonitorTargetInfo();
 

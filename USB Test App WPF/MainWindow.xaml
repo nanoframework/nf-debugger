@@ -20,6 +20,7 @@
         <DataGrid Name="DeviceGrid" HorizontalAlignment="Left" Height="100" Margin="39,77,0,0" VerticalAlignment="Top" Width="190" ItemsSource="{Binding AvailableDevices}" AutoGenerateColumns="False" >
             <DataGrid.Columns>
                 <DataGridTextColumn Binding="{Binding Description}"/>
+                <DataGridTextColumn Header="Platform" Binding="{Binding Platform}"/>
             </DataGrid.Columns>
         </DataGrid>
         <Button Content="Connect" HorizontalAlignment="Left" Margin="250,77,0,0" VerticalAlignment="Top" Width="98" Click="ConnectDeviceButton_Click"/>
