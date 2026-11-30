@@ -137,6 +137,16 @@ namespace nanoFramework.Tools.Debugger
         /// <exception cref="InvalidOperationException">The device wasn't found running the MCUboot SMP client (see <see cref="IsMcubootSmp"/>).</exception>
         public bool SmpEraseDeploymentSecondary()
         {
+            return SmpEraseDeploymentSecondaryDetailed().Status == Mcumgr.SmpEraseStatus.Success;
+        }
+
+        /// <summary>
+        /// Same as <see cref="SmpEraseDeploymentSecondary"/> but reports why the erase failed.
+        /// </summary>
+        /// <returns>The outcome and a message. On failure the message carries the device return code (rc=...) or the underlying error.</returns>
+        /// <exception cref="InvalidOperationException">The device wasn't found running the MCUboot SMP client (see <see cref="IsMcubootSmp"/>).</exception>
+        public (Mcumgr.SmpEraseStatus Status, string Message) SmpEraseDeploymentSecondaryDetailed()
+        {
             if (!IsMcubootSmp)
             {
                 throw new InvalidOperationException("The device isn't running the MCUboot SMP client.");
@@ -146,11 +156,33 @@ namespace nanoFramework.Tools.Debugger
             {
                 Mcumgr.McubootSmpProbe.EraseDeploymentSecondary(ConnectionId);
 
-                return true;
+                return (Mcumgr.SmpEraseStatus.Success, string.Empty);
             }
-            catch (Exception ex) when (Mcumgr.McubootSmpProbe.IsCommunicationFailure(ex))
+            catch (Mcumgr.McumgrTimeoutException ex)
             {
-                return false;
+                return (Mcumgr.SmpEraseStatus.Timeout, ex.Message);
+            }
+            catch (TimeoutException ex)
+            {
+                return (Mcumgr.SmpEraseStatus.Timeout, ex.Message);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                // port is held by another process
+                return (Mcumgr.SmpEraseStatus.PortUnavailable, ex.Message);
+            }
+            catch (System.IO.IOException ex)
+            {
+                return (Mcumgr.SmpEraseStatus.PortUnavailable, ex.Message);
+            }
+            catch (ArgumentException ex)
+            {
+                return (Mcumgr.SmpEraseStatus.PortUnavailable, ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // the device answered with a non-zero rc (message has rc=...)
+                return (Mcumgr.SmpEraseStatus.Refused, ex.Message);
             }
         }
 
