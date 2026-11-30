@@ -77,6 +77,12 @@ namespace nanoFramework.Tools.Debugger
         /// <returns><see cref="ConnectPortResult"/> result after attempting to connect to the device.</returns>
         public ConnectPortResult Connect()
         {
+            if (IsMcubootSmp)
+            {
+                // speaks SMP, not the wire protocol: no connection to offer
+                return ConnectPortResult.NotConnected;
+            }
+
             if (Device is NanoSerialDevice || Device is NanoNetworkDevice)
             {
                 return ConnectionPort.ConnectDevice();

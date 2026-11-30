@@ -118,6 +118,17 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public bool HasMCUboot => DebugEngine != null && DebugEngine.HasMCUboot;
 
+        /// <summary>
+        /// This indicates if the device was found running the MCUboot SMP client (serial recovery) rather than
+        /// answering the nanoFramework wire protocol. Such a device has no <see cref="DebugEngine"/>.
+        /// </summary>
+        public bool IsMcubootSmp { get; internal set; }
+
+        /// <summary>
+        /// Details reported by the MCUboot SMP client. Only available if <see cref="IsMcubootSmp"/> is <see langword="true"/>.
+        /// </summary>
+        public Mcumgr.McubootSmpInfo McubootSmpInfo { get; internal set; }
+
         private readonly object m_serverCert = null;
         private readonly Dictionary<uint, string> m_execSrecHash = new Dictionary<uint, string>();
         private readonly Dictionary<uint, int> m_srecHash = new Dictionary<uint, int>();

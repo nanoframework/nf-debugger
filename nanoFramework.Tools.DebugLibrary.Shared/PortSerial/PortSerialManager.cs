@@ -9,6 +9,7 @@ using System.IO.Ports;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using nanoFramework.Tools.Debugger.Mcumgr;
 using nanoFramework.Tools.Debugger.WireProtocol;
 
 namespace nanoFramework.Tools.Debugger.PortSerial
@@ -39,17 +40,29 @@ namespace nanoFramework.Tools.Debugger.PortSerial
         public int BootTime { get; set; }
 
         /// <summary>
+        /// Gets or sets whether serial ports that don't answer as a nanoFramework device are probed for the MCUboot SMP
+        /// (serial recovery) client. Devices found that way are added to the list of devices with
+        /// <see cref="NanoDeviceBase.IsMcubootSmp"/> set. Default is <see langword="true"/>.
+        /// </summary>
+        /// <remarks>
+        /// Probing writes an SMP request to the port, so it can be disabled if that is a concern for the devices connected.
+        /// </remarks>
+        public bool EnableMcubootSmpProbe { get; set; } = true;
+
+        /// <summary>
         /// Creates an Serial debug client
         /// </summary>
         /// <param name="startDeviceWatchers">Indicates whether to start the device watcher.</param>
         /// <param name="portExclusionList">The collection of serial ports to ignore when searching for devices.
         /// Changes in the collection after the start of the device watcher are taken into account.</param>
         /// <param name="bootTime"></param>
-        public PortSerialManager(bool startDeviceWatchers = true, List<string> portExclusionList = null, int bootTime = 3000)
+        /// <param name="enableMcubootSmpProbe">Indicates whether to look for devices running the MCUboot SMP client on the ports that don't answer as nanoFramework devices.</param>
+        public PortSerialManager(bool startDeviceWatchers = true, List<string> portExclusionList = null, int bootTime = 3000, bool enableMcubootSmpProbe = true)
         {
             _deviceWatcher = new(this);
 
             BootTime = bootTime;
+            EnableMcubootSmpProbe = enableMcubootSmpProbe;
 
             if (portExclusionList != null)
             {
@@ -381,6 +394,10 @@ namespace nanoFramework.Tools.Debugger.PortSerial
                                     OnLogMessageAvailable(NanoDevicesEventSource.Log.ValidDevice($"{newNanoFrameworkDevice.Description}"));
                                 }
                             }
+                            else if (TryAddMcubootSmpDevice(newNanoFrameworkDevice, cancellationToken))
+                            {
+                                nanoFrameworkDeviceMatch = newNanoFrameworkDevice;
+                            }
                             else
                             {
                                 OnLogMessageAvailable(NanoDevicesEventSource.Log.QuitDevice(deviceId));
@@ -398,6 +415,53 @@ namespace nanoFramework.Tools.Debugger.PortSerial
                 }
             }
             return nanoFrameworkDeviceMatch;
+        }
+
+        /// <summary>
+        /// Looks for an MCUboot SMP client on the port of a device that failed the nanoFramework validation and, if found,
+        /// adds it to the collection.
+        /// </summary>
+        /// <returns><see langword="true"/> if the device was added.</returns>
+        private bool TryAddMcubootSmpDevice(
+            NanoDevice<NanoSerialDevice> device,
+            CancellationToken cancellationToken)
+        {
+            if (!EnableMcubootSmpProbe
+                || cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            string deviceId = device.DeviceId;
+
+            // free the port: the SMP client opens it on its own
+            device.Disconnect();
+
+            OnLogMessageAvailable(NanoDevicesEventSource.Log.CheckingValidDevice($" {deviceId} *** MCUboot SMP ***"));
+
+            McubootSmpInfo smpInfo = McubootSmpProbe.Probe(deviceId, cancellationToken);
+
+            if (smpInfo == null)
+            {
+                return false;
+            }
+
+            device.IsMcubootSmp = true;
+            device.McubootSmpInfo = smpInfo;
+            device.TargetName = smpInfo.DeviceInfo?.TargetName ?? "MCUboot";
+            device.Platform = "MCUboot SMP";
+            device.SerialNumber = GetSerialNumber(deviceId);
+            device.ConnectionId = deviceId;
+            ((PortSerial)device.ConnectionPort).BaudRate = McubootSmpProbe.BaudRate;
+
+            if (NanoFrameworkDeviceAdd(device, cancellationToken))
+            {
+                OnLogMessageAvailable(NanoDevicesEventSource.Log.ValidDevice($"{device.Description}"));
+
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>

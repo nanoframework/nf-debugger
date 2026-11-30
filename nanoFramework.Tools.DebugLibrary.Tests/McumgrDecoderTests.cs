@@ -1,0 +1,82 @@
+﻿// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System.Formats.Cbor;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using nanoFramework.Tools.Debugger.Mcumgr;
+
+namespace nanoFramework.Tools.Debugger.Tests
+{
+    [TestClass]
+    public class McumgrDecoderTests
+    {
+        [TestMethod]
+        public void DecodeParameters_ReadsBufferInfo()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(2);
+            w.WriteTextString("buf_size");
+            w.WriteInt32(2475);
+            w.WriteTextString("buf_count");
+            w.WriteInt32(4);
+            w.WriteEndMap();
+
+            var parameters = McumgrClient.DecodeParameters(w.Encode());
+
+            Assert.IsTrue(parameters.Supported);
+            Assert.AreEqual(2475, parameters.BufSize);
+            Assert.AreEqual(4, parameters.BufCount);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_ErrorReply_IsNotSupportedButStillDecodes()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("rc");
+            w.WriteInt32((int)SmpReturnCode.NotSupported);
+            w.WriteEndMap();
+
+            var parameters = McumgrClient.DecodeParameters(w.Encode());
+
+            Assert.IsFalse(parameters.Supported);
+            Assert.AreEqual(0, parameters.BufSize);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_GarbageDoesNotThrow()
+        {
+            var parameters = McumgrClient.DecodeParameters(new byte[] { 0xFF, 0x01, 0x02 });
+
+            Assert.IsNotNull(parameters);
+        }
+
+        [TestMethod]
+        public void DecodeDeviceInfo_ReadsIdentity()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(3);
+            w.WriteTextString("target");
+            w.WriteTextString("ESP32_WROVER_KIT");
+            w.WriteTextString("clr");
+            w.WriteTextString("1.2.3.4");
+            w.WriteTextString("mcuboot");
+            w.WriteBoolean(true);
+            w.WriteEndMap();
+
+            var info = McumgrClient.DecodeDeviceInfo(w.Encode());
+
+            Assert.AreEqual("ESP32_WROVER_KIT", info.TargetName);
+            Assert.AreEqual("1.2.3.4", info.ClrVersion);
+            Assert.IsTrue(info.HasMcuboot);
+        }
+
+        [TestMethod]
+        public void DecodeDeviceInfo_EmptyPayload_HasNoTargetName()
+        {
+            var info = McumgrClient.DecodeDeviceInfo(new byte[0]);
+
+            Assert.IsTrue(string.IsNullOrEmpty(info.TargetName));
+        }
+    }
+}
