@@ -278,7 +278,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         {
             try
             {
-                var r = new CborReader(payload ?? new byte[0], CborConformanceMode.Lax);
+                var r = new CborReader(payload ?? Array.Empty<byte>(), CborConformanceMode.Lax);
                 r.ReadStartMap();
                 var rc = SmpReturnCode.Ok;
 
@@ -291,39 +291,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             break;
 
                         case "err":
-                            // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
-                            r.ReadStartMap();
-
-                            bool hasGroup = false;
-                            bool hasErrRc = false;
-
-                            while (r.PeekState() != CborReaderState.EndMap)
-                            {
-                                switch (r.ReadTextString())
-                                {
-                                    case "group":
-                                        ReadInt32(r);
-                                        hasGroup = true;
-                                        break;
-
-                                    case "rc":
-                                        rc = (SmpReturnCode)ReadInt32(r);
-                                        hasErrRc = true;
-                                        break;
-
-                                    default:
-                                        r.SkipValue();
-                                        break;
-                                }
-                            }
-
-                            r.ReadEndMap();
-
-                            if (!hasGroup || !hasErrRc)
-                            {
-                                throw new InvalidOperationException();
-                            }
-
+                            rc = ReadErrorMap(r);
                             break;
 
                         default:
@@ -383,40 +351,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             break;
 
                         case "err":
-                            // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
-                            r.ReadStartMap();
-
-                            bool hasGroup = false;
-                            bool hasErrRc = false;
-
-                            while (r.PeekState() != CborReaderState.EndMap)
-                            {
-                                switch (r.ReadTextString())
-                                {
-                                    case "group":
-                                        ReadInt32(r);
-                                        hasGroup = true;
-                                        break;
-
-                                    case "rc":
-                                        rc = (SmpReturnCode)ReadInt32(r);
-                                        hasErrRc = true;
-                                        break;
-
-                                    default:
-                                        r.SkipValue();
-                                        break;
-                                }
-                            }
-
-                            r.ReadEndMap();
-
-                            // both fields are required
-                            if (!hasGroup || !hasErrRc)
-                            {
-                                throw new InvalidOperationException();
-                            }
-
+                            rc = ReadErrorMap(r);
                             break;
 
                         default:
@@ -437,6 +372,48 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             }
 
             return parameters;
+        }
+
+        /// <summary>
+        /// Reads an SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }. Both fields are required.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The error is incomplete.</exception>
+        private static SmpReturnCode ReadErrorMap(CborReader r)
+        {
+            r.ReadStartMap();
+
+            bool hasGroup = false;
+            bool hasRc = false;
+            var rc = SmpReturnCode.Ok;
+
+            while (r.PeekState() != CborReaderState.EndMap)
+            {
+                switch (r.ReadTextString())
+                {
+                    case "group":
+                        ReadInt32(r);
+                        hasGroup = true;
+                        break;
+
+                    case "rc":
+                        rc = (SmpReturnCode)ReadInt32(r);
+                        hasRc = true;
+                        break;
+
+                    default:
+                        r.SkipValue();
+                        break;
+                }
+            }
+
+            r.ReadEndMap();
+
+            if (!hasGroup || !hasRc)
+            {
+                throw new InvalidOperationException();
+            }
+
+            return rc;
         }
 
         private static int ReadInt32(CborReader reader)

@@ -229,7 +229,7 @@ namespace nanoFramework.Tools.Debugger.Tests
         public void DecodeRcStrict_Garbage_IsMalformed()
         {
             Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(new byte[] { 0xFF, 0x00 }));
-            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(new byte[0]));
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(Array.Empty<byte>()));
         }
 }
 }
