@@ -628,13 +628,19 @@ rUCGwbCUDI0mxadJ3Bz4WxR6fyNpBK2yAinWEsikxqEt
                     // enable button
                     (sender as Button).IsEnabled = true;
 
-                    (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex].RebootDevice(RebootOptions.NormalReboot);
+                    var device = (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex];
 
-                    (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex].DebugEngine.Stop();
-                    (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex].DebugEngine.Dispose();
-                    (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex].DebugEngine = null;
+                    device.RebootDevice(RebootOptions.NormalReboot);
 
-                    (DataContext as MainViewModel).AvailableDevices[DeviceGrid.SelectedIndex].Disconnect();
+                    // a device running the MCUboot SMP client has no debug engine
+                    if (device.DebugEngine != null)
+                    {
+                        device.DebugEngine.Stop();
+                        device.DebugEngine.Dispose();
+                        device.DebugEngine = null;
+                    }
+
+                    device.Disconnect();
 
                     Debug.WriteLine("");
                     Debug.WriteLine("");
