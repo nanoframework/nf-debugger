@@ -1949,17 +1949,22 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public List<Commands.Monitor_ImageInfo.Entry> GetImageInfo()
         {
+            return QueryImageInfo() ?? new List<Commands.Monitor_ImageInfo.Entry>();
+        }
+
+        // returns null when the query failed (no reply, NACK or unexpected payload)
+        private List<Commands.Monitor_ImageInfo.Entry> QueryImageInfo()
+        {
             IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageInfo, 0, null);
 
-            if (reply != null)
+            if (reply != null
+                && reply.IsPositiveAcknowledge()
+                && reply.Payload is Commands.Monitor_ImageInfo.Reply cmdReply)
             {
-                if (reply.Payload is Commands.Monitor_ImageInfo.Reply cmdReply)
-                {
-                    return cmdReply.Images;
-                }
+                return cmdReply.Images ?? new List<Commands.Monitor_ImageInfo.Entry>();
             }
 
-            return new List<Commands.Monitor_ImageInfo.Entry>();
+            return null;
         }
 
         /// <summary>
@@ -1979,6 +1984,7 @@ namespace nanoFramework.Tools.Debugger
             int position = 0;
 
             MonitorImageErrorCode result = MonitorImageErrorCode.Success;
+            int resyncCount = 0;
 
             while (count > 0)
             {
@@ -1991,25 +1997,42 @@ namespace nanoFramework.Tools.Debugger
                 progress?.Report(new MessageWithProgress($"Writing image {position + packetLength}/{imageData.Length} bytes...", (uint)(position + packetLength), (uint)imageData.Length));
                 log?.Report($"Writing {position + packetLength}/{imageData.Length} bytes to image {imageIndex}, slot {slotIndex}.");
 
-                IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageWrite, 0, cmd, 4 * DefaultTimeout);
+                // the first chunk makes the device erase the whole slot before replying so it takes longer
+                IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageWrite, 0, cmd, position == 0 ? Math.Max(4 * DefaultTimeout, ImageEraseTimeout) : 4 * DefaultTimeout);
+
+                if (reply != null && !reply.IsPositiveAcknowledge())
+                {
+                    progress?.Report(new MessageWithProgress(""));
+                    log?.Report($"Error writing image data @ offset {position}. Negative acknowledgment from nanoDevice.");
+
+                    return MonitorImageErrorCode.NotAcknowledged;
+                }
 
                 if (reply == null || !(reply.Payload is Commands.Monitor_ImageWrite.Reply cmdReply))
                 {
                     progress?.Report(new MessageWithProgress(""));
                     log?.Report($"Error writing image data @ offset {position}. No reply from nanoDevice.");
 
-                    return MonitorImageErrorCode.Write;
-                }
-
-                if (!reply.IsPositiveAcknowledge())
-                {
-                    progress?.Report(new MessageWithProgress(""));
-                    log?.Report($"Error writing image data @ offset {position}. Negative acknowledgment from nanoDevice.");
-
-                    return MonitorImageErrorCode.Write;
+                    return MonitorImageErrorCode.NoReply;
                 }
 
                 result = (MonitorImageErrorCode)cmdReply.ErrorCode;
+
+                // the device expects a different offset (reply carries it): resume from there, a few times at most
+                if (result == MonitorImageErrorCode.BadOffset
+                    && resyncCount < MaxImageWriteResyncs
+                    && cmdReply.NextOffset < (uint)imageData.Length
+                    && (int)cmdReply.NextOffset != position)
+                {
+                    resyncCount++;
+                    log?.Report($"Device expects offset {cmdReply.NextOffset} instead of {position}. Resuming from there.");
+
+                    position = (int)cmdReply.NextOffset;
+                    count = imageData.Length - position;
+                    result = MonitorImageErrorCode.Success;
+
+                    continue;
+                }
 
                 if (result != MonitorImageErrorCode.Success)
                 {
@@ -2055,14 +2078,33 @@ namespace nanoFramework.Tools.Debugger
             {
                 MonitorImageErrorCode errorCode = (MonitorImageErrorCode)cmdReply.ErrorCode;
 
-                return (errorCode, reply.IsPositiveAcknowledge() && errorCode == MonitorImageErrorCode.Success);
+                if (errorCode == MonitorImageErrorCode.Success && !reply.IsPositiveAcknowledge())
+                {
+                    return (MonitorImageErrorCode.NotAcknowledged, false);
+                }
+
+                return (errorCode, errorCode == MonitorImageErrorCode.Success);
             }
 
-            return (MonitorImageErrorCode.Confirm, false);
+            if (reply != null && !reply.IsPositiveAcknowledge())
+            {
+                return (MonitorImageErrorCode.NotAcknowledged, false);
+            }
+
+            return (MonitorImageErrorCode.NoReply, false);
         }
+
+        private const int MaxImageWriteResyncs = 3;
+
+        // the device replies only after the flash erase completes, which can take many seconds for large slots
+        private const int ImageEraseTimeout = 60_000;
 
         /// <summary>
         /// Erases a slot (typically the secondary slot) for the given image.
+        /// The device always replies with an ACK carrying the error code; a NACK (older firmware) or no reply is reported as
+        /// <see cref="MonitorImageErrorCode.NotAcknowledged"/> or <see cref="MonitorImageErrorCode.NoReply"/>.
+        /// When erasing a deployment image (image 1) the caller must stop the execution first (see <see cref="PauseExecution"/>)
+        /// and reboot the device afterwards: the firmware doesn't do it and the CLR would keep running from erased flash.
         /// Only meaningful when <see cref="HasMCUboot"/> is <see langword="true"/>.
         /// </summary>
         public (MonitorImageErrorCode ErrorCode, bool Success) EraseImage(uint imageIndex, uint slotIndex)
@@ -2073,16 +2115,57 @@ namespace nanoFramework.Tools.Debugger
                 SlotIndex = slotIndex
             };
 
-            IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageErase, 0, cmd, 4 * DefaultTimeout);
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageErase, 0, cmd, Math.Max(4 * DefaultTimeout, ImageEraseTimeout));
 
             if (reply != null && reply.Payload is Commands.Monitor_ImageErase.Reply cmdReply)
             {
                 MonitorImageErrorCode errorCode = (MonitorImageErrorCode)cmdReply.ErrorCode;
 
-                return (errorCode, reply.IsPositiveAcknowledge() && errorCode == MonitorImageErrorCode.Success);
+                if (errorCode == MonitorImageErrorCode.Success && !reply.IsPositiveAcknowledge())
+                {
+                    return (MonitorImageErrorCode.NotAcknowledged, false);
+                }
+
+                return (errorCode, errorCode == MonitorImageErrorCode.Success);
             }
 
-            return (MonitorImageErrorCode.Erase, false);
+            if (reply != null && !reply.IsPositiveAcknowledge())
+            {
+                return (MonitorImageErrorCode.NotAcknowledged, false);
+            }
+
+            return (MonitorImageErrorCode.NoReply, false);
+        }
+
+        /// <summary>
+        /// Looks for the given image/slot in the image info reported by the device, so callers can tell "no such partition"
+        /// apart from "erase failed". Only meaningful when <see cref="HasMCUboot"/> is <see langword="true"/>.
+        /// </summary>
+        /// <param name="slot">The slot entry reported by the device, or <see langword="null"/> if the device doesn't list it.</param>
+        /// <returns><see langword="true"/> if the image info query succeeded (then <paramref name="slot"/> is <see langword="null"/> when the slot is absent);
+        /// <see langword="false"/> if the query failed (no reply, NACK), in which case nothing can be said about the slot.</returns>
+        public bool TryFindImageSlot(uint imageIndex, uint slotIndex, out Commands.Monitor_ImageInfo.Entry slot)
+        {
+            slot = null;
+
+            List<Commands.Monitor_ImageInfo.Entry> images = QueryImageInfo();
+
+            if (images == null)
+            {
+                return false;
+            }
+
+            foreach (Commands.Monitor_ImageInfo.Entry entry in images)
+            {
+                if (entry.ImageIndex == imageIndex && entry.SlotIndex == slotIndex)
+                {
+                    slot = entry;
+
+                    break;
+                }
+            }
+
+            return true;
         }
 
         #endregion
