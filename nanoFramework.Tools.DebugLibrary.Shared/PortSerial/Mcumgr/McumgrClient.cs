@@ -288,19 +288,37 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
                             r.ReadStartMap();
 
+                            bool hasGroup = false;
+                            bool hasErrRc = false;
+
                             while (r.PeekState() != CborReaderState.EndMap)
                             {
-                                if (r.ReadTextString() == "rc")
+                                switch (r.ReadTextString())
                                 {
-                                    rc = (SmpReturnCode)ReadInt32(r);
-                                }
-                                else
-                                {
-                                    r.SkipValue();
+                                    case "group":
+                                        ReadInt32(r);
+                                        hasGroup = true;
+                                        break;
+
+                                    case "rc":
+                                        rc = (SmpReturnCode)ReadInt32(r);
+                                        hasErrRc = true;
+                                        break;
+
+                                    default:
+                                        r.SkipValue();
+                                        break;
                                 }
                             }
 
                             r.ReadEndMap();
+
+                            // both fields are required
+                            if (!hasGroup || !hasErrRc)
+                            {
+                                throw new InvalidOperationException();
+                            }
+
                             break;
 
                         default:

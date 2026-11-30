@@ -80,6 +80,58 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
+        public void DecodeParameters_ErrWithoutRc_IsNotSupported()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("err");
+            w.WriteStartMap(1);
+            w.WriteTextString("group");
+            w.WriteInt32(0);
+            w.WriteEndMap();
+            w.WriteEndMap();
+
+            Assert.IsFalse(McumgrClient.DecodeParameters(w.Encode()).Supported);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_ErrWithoutGroup_IsNotSupported()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("err");
+            w.WriteStartMap(1);
+            w.WriteTextString("rc");
+            w.WriteInt32((int)SmpReturnCode.NotSupported);
+            w.WriteEndMap();
+            w.WriteEndMap();
+
+            Assert.IsFalse(McumgrClient.DecodeParameters(w.Encode()).Supported);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_ValidV2Err_IsNotSupportedButDecodes()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(2);
+            w.WriteTextString("buf_size");
+            w.WriteInt32(512);
+            w.WriteTextString("err");
+            w.WriteStartMap(2);
+            w.WriteTextString("group");
+            w.WriteInt32(0);
+            w.WriteTextString("rc");
+            w.WriteInt32((int)SmpReturnCode.NotSupported);
+            w.WriteEndMap();
+            w.WriteEndMap();
+
+            var parameters = McumgrClient.DecodeParameters(w.Encode());
+
+            Assert.IsFalse(parameters.Supported);
+            Assert.AreEqual(512, parameters.BufSize);
+        }
+
+        [TestMethod]
         public void DecodeParameters_OutOfRangeValue_IsRejected()
         {
             var w = new CborWriter();
