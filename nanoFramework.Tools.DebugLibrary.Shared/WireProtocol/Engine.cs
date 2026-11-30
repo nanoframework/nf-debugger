@@ -1949,17 +1949,22 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public List<Commands.Monitor_ImageInfo.Entry> GetImageInfo()
         {
+            return QueryImageInfo() ?? new List<Commands.Monitor_ImageInfo.Entry>();
+        }
+
+        // returns null when the query failed (no reply, NACK or unexpected payload)
+        private List<Commands.Monitor_ImageInfo.Entry> QueryImageInfo()
+        {
             IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageInfo, 0, null);
 
-            if (reply != null)
+            if (reply != null
+                && reply.IsPositiveAcknowledge()
+                && reply.Payload is Commands.Monitor_ImageInfo.Reply cmdReply)
             {
-                if (reply.Payload is Commands.Monitor_ImageInfo.Reply cmdReply)
-                {
-                    return cmdReply.Images;
-                }
+                return cmdReply.Images ?? new List<Commands.Monitor_ImageInfo.Entry>();
             }
 
-            return new List<Commands.Monitor_ImageInfo.Entry>();
+            return null;
         }
 
         /// <summary>
@@ -2133,21 +2138,34 @@ namespace nanoFramework.Tools.Debugger
         }
 
         /// <summary>
-        /// Checks whether the device reports the given image/slot, so callers can tell "no such partition"
+        /// Looks for the given image/slot in the image info reported by the device, so callers can tell "no such partition"
         /// apart from "erase failed". Only meaningful when <see cref="HasMCUboot"/> is <see langword="true"/>.
         /// </summary>
-        /// <returns>The slot entry reported by the device, or <see langword="null"/> if the device doesn't list it.</returns>
-        public Commands.Monitor_ImageInfo.Entry FindImageSlot(uint imageIndex, uint slotIndex)
+        /// <param name="slot">The slot entry reported by the device, or <see langword="null"/> if the device doesn't list it.</param>
+        /// <returns><see langword="true"/> if the image info query succeeded (then <paramref name="slot"/> is <see langword="null"/> when the slot is absent);
+        /// <see langword="false"/> if the query failed (no reply, NACK), in which case nothing can be said about the slot.</returns>
+        public bool TryFindImageSlot(uint imageIndex, uint slotIndex, out Commands.Monitor_ImageInfo.Entry slot)
         {
-            foreach (Commands.Monitor_ImageInfo.Entry entry in GetImageInfo())
+            slot = null;
+
+            List<Commands.Monitor_ImageInfo.Entry> images = QueryImageInfo();
+
+            if (images == null)
+            {
+                return false;
+            }
+
+            foreach (Commands.Monitor_ImageInfo.Entry entry in images)
             {
                 if (entry.ImageIndex == imageIndex && entry.SlotIndex == slotIndex)
                 {
-                    return entry;
+                    slot = entry;
+
+                    break;
                 }
             }
 
-            return null;
+            return true;
         }
 
         #endregion
