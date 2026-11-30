@@ -420,6 +420,24 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
+        public void DeploymentErase_RequestAndResponse_RoundTrip()
+        {
+            // the erase takes an empty map and is a write: its response is the write response of the same command
+            byte[] empty = new byte[] { 0xA0 };
+            var request = new McumgrSmpFrame(SmpOpCode.Write, SmpGroup.NanoFramework, 7, (byte)NfCommandId.DeploymentErase, empty);
+
+            Assert.IsTrue(McumgrSmpFrame.TryDecode(request.ToWireBytes(), out McumgrSmpFrame decodedRequest));
+            Assert.AreEqual(SmpOpCode.Write, decodedRequest.Header.Op);
+            Assert.AreEqual(SmpGroup.NanoFramework, decodedRequest.Header.Group);
+            Assert.AreEqual((byte)2, decodedRequest.Header.CommandId);
+
+            var response = new McumgrSmpFrame(SmpOpCode.WriteResponse, SmpGroup.NanoFramework, 7, (byte)NfCommandId.DeploymentErase, empty);
+
+            Assert.IsTrue(McumgrSmpFrame.TryDecode(response.ToWireBytes(), out McumgrSmpFrame decodedResponse));
+            Assert.AreEqual((SmpOpCode)((int)decodedRequest.Header.Op + 1), decodedResponse.Header.Op);
+        }
+
+        [TestMethod]
         public void TryDecode_TwoFrames_ReportsBytesConsumedByTheFirst()
         {
             byte[] first = new McumgrSmpFrame(SmpOpCode.Read, SmpGroup.Os, 1, 0, new byte[] { 0xA0 }).ToWireBytes();

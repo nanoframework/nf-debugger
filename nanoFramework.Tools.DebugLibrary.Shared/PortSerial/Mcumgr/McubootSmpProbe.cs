@@ -34,6 +34,21 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         internal const int BaudRate = 115_200;
         internal const int ProbeTimeoutMs = 500;
         internal const int DetailsTimeoutMs = 5_000;
+        internal const int EraseTimeoutMs = 30_000;
+
+        /// <summary>
+        /// Erases the deployment partition (secondary slot) of the device on a serial port. The port must not be open.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The device refused the command.</exception>
+        /// <exception cref="McumgrTimeoutException">The device didn't answer in time.</exception>
+        public static void EraseDeploymentSecondary(string portName)
+        {
+            using (var client = new McumgrClient(portName, BaudRate, EraseTimeoutMs))
+            {
+                client.Open();
+                client.EraseDeploymentSecondary();
+            }
+        }
 
         /// <summary>
         /// Probes a serial port for an MCUboot SMP responder. The port must not be open.

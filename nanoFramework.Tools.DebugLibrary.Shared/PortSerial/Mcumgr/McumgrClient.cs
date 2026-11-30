@@ -12,7 +12,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
 {
     /// <summary>
     /// Minimal SMP (Simple Management Protocol) client for MCUboot serial recovery (boot_serial framing).
-    /// Only what is required to detect and identify a device is implemented.
+    /// Only what is required to detect and identify a device, and to erase its deployment partition, is implemented.
     /// </summary>
     internal sealed class McumgrClient : IDisposable
     {
@@ -20,6 +20,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         private int _timeoutMs;
         private byte _seq;
         private byte _lastTxSeq;
+        private SmpOpCode _lastTxOp;
         private SmpGroup _lastTxGroup;
         private byte _lastTxCommandId;
         private bool _disposed;
@@ -110,6 +111,24 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             return DecodeDeviceInfo(ReceiveFrame(ct).Payload);
         }
 
+        /// <summary>
+        /// Erases the deployment partition. The command takes no slot: the firmware erases the secondary slot,
+        /// as MCUboot SMP doesn't allow erasing the primary one.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The device refused the command.</exception>
+        public void EraseDeploymentSecondary(CancellationToken ct = default)
+        {
+            SendCommand(SmpOpCode.Write, SmpGroup.NanoFramework, (byte)NfCommandId.DeploymentErase, EncodeEmptyMap(), ct);
+
+            // this one is destructive: nothing but a well formed reply with no error is a confirmation
+            SmpReturnCode rc = DecodeRcStrict(ReceiveFrame(ct).Payload);
+
+            if (rc != SmpReturnCode.Ok)
+            {
+                throw new InvalidOperationException($"The device refused to erase the deployment partition: rc={rc}");
+            }
+        }
+
         #region Transport
 
         private void SendCommand(
@@ -125,6 +144,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             var txFrame = new McumgrSmpFrame(op, group, seq, id, payload);
 
             _lastTxSeq = seq;
+            _lastTxOp = op;
             _lastTxGroup = group;
             _lastTxCommandId = id;
 
@@ -162,7 +182,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                     buffer.RemoveRange(0, consumed);
 
                     if (rxFrame.Header.Seq == _lastTxSeq
-                        && rxFrame.Header.Op == SmpOpCode.ReadResponse
+                        && rxFrame.Header.Op == _lastTxOp + 1
                         && rxFrame.Header.Group == _lastTxGroup
                         && rxFrame.Header.CommandId == _lastTxCommandId)
                     {
@@ -250,6 +270,52 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             return SmpReturnCode.Ok;
         }
 
+        /// <summary>
+        /// Same as <see cref="DecodeRc"/>, but a reply that isn't a well formed map, or has an incomplete error, is not taken as Ok.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The reply is malformed.</exception>
+        internal static SmpReturnCode DecodeRcStrict(byte[] payload)
+        {
+            try
+            {
+                var r = new CborReader(payload ?? Array.Empty<byte>(), CborConformanceMode.Lax);
+                r.ReadStartMap();
+                var rc = SmpReturnCode.Ok;
+
+                while (r.PeekState() != CborReaderState.EndMap)
+                {
+                    switch (r.ReadTextString())
+                    {
+                        case "rc":
+                            rc = (SmpReturnCode)ReadInt32(r);
+                            break;
+
+                        case "err":
+                            rc = ReadErrorMap(r);
+                            break;
+
+                        default:
+                            r.SkipValue();
+                            break;
+                    }
+                }
+
+                r.ReadEndMap();
+
+                // nothing is allowed after the map
+                if (r.BytesRemaining != 0)
+                {
+                    throw new InvalidOperationException();
+                }
+
+                return rc;
+            }
+            catch (Exception ex) when (ex is CborContentException || ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
+            {
+                throw new InvalidOperationException("The reply from the device is malformed.", ex);
+            }
+        }
+
         internal static McumgrParameters DecodeParameters(byte[] payload)
         {
             var parameters = new McumgrParameters();
@@ -285,40 +351,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             break;
 
                         case "err":
-                            // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
-                            r.ReadStartMap();
-
-                            bool hasGroup = false;
-                            bool hasErrRc = false;
-
-                            while (r.PeekState() != CborReaderState.EndMap)
-                            {
-                                switch (r.ReadTextString())
-                                {
-                                    case "group":
-                                        ReadInt32(r);
-                                        hasGroup = true;
-                                        break;
-
-                                    case "rc":
-                                        rc = (SmpReturnCode)ReadInt32(r);
-                                        hasErrRc = true;
-                                        break;
-
-                                    default:
-                                        r.SkipValue();
-                                        break;
-                                }
-                            }
-
-                            r.ReadEndMap();
-
-                            // both fields are required
-                            if (!hasGroup || !hasErrRc)
-                            {
-                                throw new InvalidOperationException();
-                            }
-
+                            rc = ReadErrorMap(r);
                             break;
 
                         default:
@@ -339,6 +372,48 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             }
 
             return parameters;
+        }
+
+        /// <summary>
+        /// Reads an SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }. Both fields are required.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The error is incomplete.</exception>
+        private static SmpReturnCode ReadErrorMap(CborReader r)
+        {
+            r.ReadStartMap();
+
+            bool hasGroup = false;
+            bool hasRc = false;
+            var rc = SmpReturnCode.Ok;
+
+            while (r.PeekState() != CborReaderState.EndMap)
+            {
+                switch (r.ReadTextString())
+                {
+                    case "group":
+                        ReadInt32(r);
+                        hasGroup = true;
+                        break;
+
+                    case "rc":
+                        rc = (SmpReturnCode)ReadInt32(r);
+                        hasRc = true;
+                        break;
+
+                    default:
+                        r.SkipValue();
+                        break;
+                }
+            }
+
+            r.ReadEndMap();
+
+            if (!hasGroup || !hasRc)
+            {
+                throw new InvalidOperationException();
+            }
+
+            return rc;
         }
 
         private static int ReadInt32(CborReader reader)

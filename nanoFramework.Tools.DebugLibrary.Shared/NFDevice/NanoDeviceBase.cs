@@ -129,6 +129,36 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public Mcumgr.McubootSmpInfo McubootSmpInfo { get; internal set; }
 
+        /// <summary>
+        /// Erases the deployment partition of a device running the MCUboot SMP client.
+        /// MCUboot SMP can't erase the primary slot, so this erases the deployment secondary slot (in flash).
+        /// </summary>
+        /// <returns><see langword="true"/> if the device confirmed the erase.</returns>
+        /// <exception cref="InvalidOperationException">The device wasn't found running the MCUboot SMP client (see <see cref="IsMcubootSmp"/>).</exception>
+        public bool SmpEraseDeploymentSecondary()
+        {
+            if (!IsMcubootSmp)
+            {
+                throw new InvalidOperationException("The device isn't running the MCUboot SMP client.");
+            }
+
+            try
+            {
+                Mcumgr.McubootSmpProbe.EraseDeploymentSecondary(ConnectionId);
+
+                return true;
+            }
+            catch (Exception ex) when (ex is Mcumgr.McumgrTimeoutException
+                                       || ex is UnauthorizedAccessException
+                                       || ex is System.IO.IOException
+                                       || ex is ArgumentException
+                                       || ex is InvalidOperationException
+                                       || ex is TimeoutException)
+            {
+                return false;
+            }
+        }
+
         private readonly object m_serverCert = null;
         private readonly Dictionary<uint, string> m_execSrecHash = new Dictionary<uint, string>();
         private readonly Dictionary<uint, int> m_srecHash = new Dictionary<uint, int>();

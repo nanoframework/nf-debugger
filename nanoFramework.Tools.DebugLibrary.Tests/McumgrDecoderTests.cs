@@ -194,5 +194,42 @@ namespace nanoFramework.Tools.Debugger.Tests
 
             Assert.IsTrue(string.IsNullOrEmpty(info.TargetName));
         }
-    }
+
+        [TestMethod]
+        public void DecodeRcStrict_EmptyMap_IsOk()
+        {
+            Assert.AreEqual(SmpReturnCode.Ok, McumgrClient.DecodeRcStrict(new byte[] { 0xA0 }));
+        }
+
+        [TestMethod]
+        public void DecodeRcStrict_RcEnotsup_IsReported()
+        {
+            // { "rc": 8 }
+            byte[] payload = new byte[] { 0xA1, 0x62, (byte)'r', (byte)'c', 0x08 };
+
+            Assert.AreEqual(SmpReturnCode.NotSupported, McumgrClient.DecodeRcStrict(payload));
+        }
+
+        [TestMethod]
+        public void DecodeRcStrict_ErrWithoutRc_IsMalformed()
+        {
+            // { "err": { "group": 0 } }
+            byte[] payload = new byte[] { 0xA1, 0x63, (byte)'e', (byte)'r', (byte)'r', 0xA1, 0x65, (byte)'g', (byte)'r', (byte)'o', (byte)'u', (byte)'p', 0x00 };
+
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(payload));
+        }
+
+        [TestMethod]
+        public void DecodeRcStrict_TrailingBytes_IsMalformed()
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(new byte[] { 0xA0, 0xFF }));
+        }
+
+        [TestMethod]
+        public void DecodeRcStrict_Garbage_IsMalformed()
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(new byte[] { 0xFF, 0x00 }));
+            Assert.ThrowsExactly<InvalidOperationException>(() => McumgrClient.DecodeRcStrict(Array.Empty<byte>()));
+        }
+}
 }

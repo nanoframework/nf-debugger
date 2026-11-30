@@ -2104,8 +2104,8 @@ namespace nanoFramework.Tools.Debugger
         /// <param name="options">Reboot options to request.</param>
         /// <param name="log">Optional progress report.</param>
         /// <returns><see langword="true"/> when the reboot is confirmed by the ping that follows it or,
-        /// for <see cref="RebootOptions.EnterProprietaryBooter"/>, by the acknowledge to the request, as
-        /// a proprietary bootloader doesn't talk Wire Protocol.</returns>
+        /// for <see cref="RebootOptions.EnterProprietaryBooter"/> and <see cref="RebootOptions.EnterMcubootSerial"/>, by the acknowledge
+        /// to the request, as a proprietary bootloader or the MCUboot serial recovery don't talk Wire Protocol.</returns>
         public bool RebootDevice(
             RebootOptions options = RebootOptions.NormalReboot,
             IProgress<string> log = null)
@@ -2131,9 +2131,21 @@ namespace nanoFramework.Tools.Debugger
 
             bool overNetwork = (Device as NanoDeviceBase)?.Transport == TransportType.TcpIp;
 
+            if (options.HasFlag(RebootOptions.EnterMcubootSerial)
+                && (!HasMCUboot || !((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterMcubootSerial)))
+            {
+                // the device would reboot normally and still acknowledge the request
+                log?.Report("ERROR: Rebooting into MCUboot serial recovery requires a target that has MCUboot and can soft reboot");
+
+                ThrowOnCommunicationFailure = fThrowOnCommunicationFailureSav;
+
+                return false;
+            }
+
             if (overNetwork
                 && (((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterNanoBooter)
-                    || ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterProprietaryBooter)))
+                    || ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterProprietaryBooter)
+                    || ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterMcubootSerial)))
             {
                 // there is no network in the booters
                 log?.Report("ERROR: Rebooting into a booter is not supported over network");
@@ -2170,18 +2182,20 @@ namespace nanoFramework.Tools.Debugger
                 }
 
                 // the device reads this one as the flag it is, so test it the same way here
-                bool entersProprietaryBooter = ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterProprietaryBooter);
+                // MCUboot serial recovery speaks SMP, so it's the same: no Wire Protocol ping is coming from it
+                bool entersNonWireProtocolBooter = ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterProprietaryBooter)
+                                               || ((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterMcubootSerial);
 
                 // if reboot options ends up on a hard reboot, force connection state to disconnected
                 // a Connect request has to happen after this
                 if (((RebootOptions)cmd.flags == RebootOptions.EnterNanoBooter) ||
                     ((RebootOptions)cmd.flags == RebootOptions.NormalReboot) ||
-                    entersProprietaryBooter)
+                    entersNonWireProtocolBooter)
                 {
                     IsConnected = false;
                 }
 
-                if (entersProprietaryBooter)
+                if (entersNonWireProtocolBooter)
                 {
                     // no ping is coming from a proprietary bootloader, so there is nothing to wait for
                     ConnectionSource = ConnectionSource.Unknown;
