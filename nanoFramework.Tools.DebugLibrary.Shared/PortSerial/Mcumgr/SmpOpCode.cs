@@ -10,5 +10,9 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         Read = 0,
         /// <summary>Read response returned by the device.</summary>
         ReadResponse = 1,
+        /// <summary>Write request sent by the manager.</summary>
+        Write = 2,
+        /// <summary>Write response returned by the device.</summary>
+        WriteResponse = 3,
     }
 }

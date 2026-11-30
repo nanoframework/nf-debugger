@@ -12,7 +12,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
 {
     /// <summary>
     /// Minimal SMP (Simple Management Protocol) client for MCUboot serial recovery (boot_serial framing).
-    /// Only what is required to detect and identify a device is implemented.
+    /// Only what is required to detect and identify a device, and to erase its deployment partition, is implemented.
     /// </summary>
     internal sealed class McumgrClient : IDisposable
     {
@@ -20,6 +20,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         private int _timeoutMs;
         private byte _seq;
         private byte _lastTxSeq;
+        private SmpOpCode _lastTxOp;
         private SmpGroup _lastTxGroup;
         private byte _lastTxCommandId;
         private bool _disposed;
@@ -110,6 +111,23 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             return DecodeDeviceInfo(ReceiveFrame(ct).Payload);
         }
 
+        /// <summary>
+        /// Erases the deployment partition. The command takes no slot: the firmware erases the secondary slot,
+        /// as MCUboot SMP doesn't allow erasing the primary one.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The device refused the command.</exception>
+        public void EraseDeploymentSecondary(CancellationToken ct = default)
+        {
+            SendCommand(SmpOpCode.Write, SmpGroup.NanoFramework, (byte)NfCommandId.DeploymentErase, EncodeEmptyMap(), ct);
+
+            SmpReturnCode rc = DecodeRc(ReceiveFrame(ct).Payload);
+
+            if (rc != SmpReturnCode.Ok)
+            {
+                throw new InvalidOperationException($"The device refused to erase the deployment partition: rc={rc}");
+            }
+        }
+
         #region Transport
 
         private void SendCommand(
@@ -125,6 +143,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             var txFrame = new McumgrSmpFrame(op, group, seq, id, payload);
 
             _lastTxSeq = seq;
+            _lastTxOp = op;
             _lastTxGroup = group;
             _lastTxCommandId = id;
 
@@ -162,7 +181,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                     buffer.RemoveRange(0, consumed);
 
                     if (rxFrame.Header.Seq == _lastTxSeq
-                        && rxFrame.Header.Op == SmpOpCode.ReadResponse
+                        && rxFrame.Header.Op == _lastTxOp + 1
                         && rxFrame.Header.Group == _lastTxGroup
                         && rxFrame.Header.CommandId == _lastTxCommandId)
                     {

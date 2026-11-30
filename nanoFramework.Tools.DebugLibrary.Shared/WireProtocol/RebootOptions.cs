@@ -40,5 +40,10 @@ namespace nanoFramework.Tools.Debugger
         /// Reboot and enter proprietary bootloader.
         /// </summary>
         EnterProprietaryBooter = 8,
+
+        /// <summary>
+        /// Reboot and stay in MCUboot serial recovery (SMP). Only for targets that report MCUboot.
+        /// </summary>
+        EnterMcubootSerial = 16,
     };
 }
