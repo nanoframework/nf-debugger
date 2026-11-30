@@ -16,6 +16,8 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
     /// </summary>
     internal sealed class McumgrClient : IDisposable
     {
+        private const int ResetSettleTimeMs = 250;
+
         private readonly SerialPort _port;
         private int _timeoutMs;
         private byte _seq;
@@ -127,6 +129,17 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             {
                 throw new InvalidOperationException($"The device refused to erase the deployment partition: rc={rc}");
             }
+        }
+
+        /// <summary>
+        /// Resets the CPU, which then boots normally. The device may reboot before replying, so no reply is waited for.
+        /// </summary>
+        public void Reset(CancellationToken ct = default)
+        {
+            SendCommand(SmpOpCode.Write, SmpGroup.Os, (byte)OsCommandId.Reset, EncodeEmptyMap(), ct);
+
+            // give the device time to take the command before the port is closed
+            Thread.Sleep(ResetSettleTimeMs);
         }
 
         #region Transport

@@ -51,6 +51,31 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         }
 
         /// <summary>
+        /// Tells if an exception is a failure to talk to the device, as opposed to a bug.
+        /// </summary>
+        internal static bool IsCommunicationFailure(Exception ex)
+        {
+            return ex is McumgrTimeoutException
+                   || ex is UnauthorizedAccessException
+                   || ex is IOException
+                   || ex is ArgumentException
+                   || ex is InvalidOperationException
+                   || ex is TimeoutException;
+        }
+
+        /// <summary>
+        /// Resets the device on a serial port, so it boots normally. The port must not be open.
+        /// </summary>
+        public static void Reset(string portName)
+        {
+            using (var client = new McumgrClient(portName, BaudRate, ProbeTimeoutMs))
+            {
+                client.Open();
+                client.Reset();
+            }
+        }
+
+        /// <summary>
         /// Probes a serial port for an MCUboot SMP responder. The port must not be open.
         /// </summary>
         /// <returns>The device info, or <see langword="null"/> if no SMP responder answered.</returns>

@@ -148,12 +148,7 @@ namespace nanoFramework.Tools.Debugger
 
                 return true;
             }
-            catch (Exception ex) when (ex is Mcumgr.McumgrTimeoutException
-                                       || ex is UnauthorizedAccessException
-                                       || ex is System.IO.IOException
-                                       || ex is ArgumentException
-                                       || ex is InvalidOperationException
-                                       || ex is TimeoutException)
+            catch (Exception ex) when (Mcumgr.McubootSmpProbe.IsCommunicationFailure(ex))
             {
                 return false;
             }
