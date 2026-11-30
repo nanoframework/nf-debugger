@@ -400,12 +400,21 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public int GetDeploymentStartAddress()
         {
+            return GetFlashSectorStartAddress(Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_DEPLOYMENT);
+        }
+
+        private int GetFlashSectorStartAddress(uint memoryUsage)
+        {
             if (DebugEngine != null)
             {
-                return (int)DebugEngine.FlashSectorMap.FirstOrDefault(s =>
+                // the sector is a struct: no match has to be told apart from a sector at address 0
+                foreach (var sector in DebugEngine.FlashSectorMap)
                 {
-                    return (s.Flags & Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_MASK) == Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_DEPLOYMENT;
-                }).StartAddress;
+                    if ((sector.Flags & Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_MASK) == memoryUsage)
+                    {
+                        return (int)sector.StartAddress;
+                    }
+                }
             }
 
             return -1;
@@ -417,15 +426,7 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         public int GetCLRStartAddress()
         {
-            if (DebugEngine != null)
-            {
-                return (int)DebugEngine.FlashSectorMap.FirstOrDefault(s =>
-                {
-                    return (s.Flags & Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_MASK) == Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_CODE;
-                }).StartAddress;
-            }
-
-            return -1;
+            return GetFlashSectorStartAddress(Commands.Monitor_FlashSectorMap.c_MEMORY_USAGE_CODE);
         }
 
         /// <summary>
