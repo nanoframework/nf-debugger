@@ -334,6 +334,12 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
 
                 r.ReadEndMap();
 
+                // nothing is allowed after the map
+                if (r.BytesRemaining != 0)
+                {
+                    throw new InvalidOperationException();
+                }
+
                 return rc;
             }
             catch (Exception ex) when (ex is CborContentException || ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
