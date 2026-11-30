@@ -2132,10 +2132,10 @@ namespace nanoFramework.Tools.Debugger
             bool overNetwork = (Device as NanoDeviceBase)?.Transport == TransportType.TcpIp;
 
             if (options.HasFlag(RebootOptions.EnterMcubootSerial)
-                && !HasMCUboot)
+                && (!HasMCUboot || !((RebootOptions)cmd.flags).HasFlag(RebootOptions.EnterMcubootSerial)))
             {
                 // the device would reboot normally and still acknowledge the request
-                log?.Report("ERROR: Rebooting into MCUboot serial recovery requires a target that has MCUboot");
+                log?.Report("ERROR: Rebooting into MCUboot serial recovery requires a target that has MCUboot and can soft reboot");
 
                 ThrowOnCommunicationFailure = fThrowOnCommunicationFailureSav;
 

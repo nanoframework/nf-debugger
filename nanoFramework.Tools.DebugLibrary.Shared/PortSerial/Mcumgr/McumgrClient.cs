@@ -120,7 +120,8 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
         {
             SendCommand(SmpOpCode.Write, SmpGroup.NanoFramework, (byte)NfCommandId.DeploymentErase, EncodeEmptyMap(), ct);
 
-            SmpReturnCode rc = DecodeRc(ReceiveFrame(ct).Payload);
+            // this one is destructive: nothing but a well formed reply with no error is a confirmation
+            SmpReturnCode rc = DecodeRcStrict(ReceiveFrame(ct).Payload);
 
             if (rc != SmpReturnCode.Ok)
             {
@@ -267,6 +268,78 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             }
 
             return SmpReturnCode.Ok;
+        }
+
+        /// <summary>
+        /// Same as <see cref="DecodeRc"/>, but a reply that isn't a well formed map, or has an incomplete error, is not taken as Ok.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The reply is malformed.</exception>
+        internal static SmpReturnCode DecodeRcStrict(byte[] payload)
+        {
+            try
+            {
+                var r = new CborReader(payload ?? new byte[0], CborConformanceMode.Lax);
+                r.ReadStartMap();
+                var rc = SmpReturnCode.Ok;
+
+                while (r.PeekState() != CborReaderState.EndMap)
+                {
+                    switch (r.ReadTextString())
+                    {
+                        case "rc":
+                            rc = (SmpReturnCode)ReadInt32(r);
+                            break;
+
+                        case "err":
+                            // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
+                            r.ReadStartMap();
+
+                            bool hasGroup = false;
+                            bool hasErrRc = false;
+
+                            while (r.PeekState() != CborReaderState.EndMap)
+                            {
+                                switch (r.ReadTextString())
+                                {
+                                    case "group":
+                                        ReadInt32(r);
+                                        hasGroup = true;
+                                        break;
+
+                                    case "rc":
+                                        rc = (SmpReturnCode)ReadInt32(r);
+                                        hasErrRc = true;
+                                        break;
+
+                                    default:
+                                        r.SkipValue();
+                                        break;
+                                }
+                            }
+
+                            r.ReadEndMap();
+
+                            if (!hasGroup || !hasErrRc)
+                            {
+                                throw new InvalidOperationException();
+                            }
+
+                            break;
+
+                        default:
+                            r.SkipValue();
+                            break;
+                    }
+                }
+
+                r.ReadEndMap();
+
+                return rc;
+            }
+            catch (Exception ex) when (ex is CborContentException || ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
+            {
+                throw new InvalidOperationException("The reply from the device is malformed.", ex);
+            }
         }
 
         internal static McumgrParameters DecodeParameters(byte[] payload)
