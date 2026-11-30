@@ -130,6 +130,46 @@ namespace nanoFramework.Tools.Debugger
         public Mcumgr.McubootSmpInfo McubootSmpInfo { get; internal set; }
 
         /// <summary>
+        /// Requests the device to reboot with the specified options.
+        /// A device running the MCUboot SMP client (see <see cref="IsMcubootSmp"/>) only supports <see cref="RebootOptions.NormalReboot"/>,
+        /// which resets the CPU so it boots normally.
+        /// </summary>
+        /// <param name="options">Reboot options to request.</param>
+        /// <param name="log">Optional progress report.</param>
+        /// <returns><see langword="true"/> if the reboot was done. For a device running the MCUboot SMP client, that means the reset command was sent.</returns>
+        public bool RebootDevice(
+            RebootOptions options = RebootOptions.NormalReboot,
+            IProgress<string> log = null)
+        {
+            if (!IsMcubootSmp)
+            {
+                return DebugEngine?.RebootDevice(options, log) ?? false;
+            }
+
+            if (options != RebootOptions.NormalReboot)
+            {
+                log?.Report("ERROR: A device running the MCUboot SMP client only supports a normal reboot");
+
+                return false;
+            }
+
+            try
+            {
+                log?.Report("Rebooting...");
+
+                Mcumgr.McubootSmpProbe.Reset(ConnectionId);
+
+                return true;
+            }
+            catch (Exception ex) when (Mcumgr.McubootSmpProbe.IsCommunicationFailure(ex))
+            {
+                log?.Report($"ERROR: {ex.Message}");
+
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Erases the deployment partition of a device running the MCUboot SMP client.
         /// MCUboot SMP can't erase the primary slot, so this erases the deployment secondary slot (in flash).
         /// </summary>

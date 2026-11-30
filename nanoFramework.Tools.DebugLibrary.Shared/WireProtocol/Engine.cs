@@ -12,7 +12,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using nanoFramework.Tools.Debugger.Extensions;
-using nanoFramework.Tools.Debugger.Mcumgr;
 using nanoFramework.Tools.Debugger.WireProtocol;
 
 namespace nanoFramework.Tools.Debugger
@@ -2107,16 +2106,10 @@ namespace nanoFramework.Tools.Debugger
         /// <returns><see langword="true"/> when the reboot is confirmed by the ping that follows it or,
         /// for <see cref="RebootOptions.EnterProprietaryBooter"/> and <see cref="RebootOptions.EnterMcubootSerial"/>, by the acknowledge
         /// to the request, as a proprietary bootloader or the MCUboot serial recovery don't talk Wire Protocol.</returns>
-        public bool RebootDevice(
+        internal bool RebootDevice(
             RebootOptions options = RebootOptions.NormalReboot,
             IProgress<string> log = null)
         {
-            if (Device is NanoDeviceBase { IsMcubootSmp: true } smpDevice)
-            {
-                // speaks SMP, not the wire protocol
-                return RebootMcubootSmpDevice(smpDevice.ConnectionId, options, log);
-            }
-
             Commands.MonitorReboot cmd = new Commands.MonitorReboot();
 
             bool fThrowOnCommunicationFailureSav = ThrowOnCommunicationFailure;
@@ -2250,37 +2243,6 @@ namespace nanoFramework.Tools.Debugger
             }
 
             return rebootSuccessful;
-        }
-
-        /// <summary>
-        /// Resets a device running the MCUboot SMP client, so it boots normally. It's the only reboot SMP can do.
-        /// </summary>
-        private static bool RebootMcubootSmpDevice(
-            string portName,
-            RebootOptions options,
-            IProgress<string> log)
-        {
-            if (options != RebootOptions.NormalReboot)
-            {
-                log?.Report("ERROR: A device running the MCUboot SMP client only supports a normal reboot");
-
-                return false;
-            }
-
-            try
-            {
-                log?.Report("Rebooting...");
-
-                McubootSmpProbe.Reset(portName);
-
-                return true;
-            }
-            catch (Exception ex) when (McubootSmpProbe.IsCommunicationFailure(ex))
-            {
-                log?.Report($"ERROR: {ex.Message}");
-
-                return false;
-            }
         }
 
         /// <summary>
