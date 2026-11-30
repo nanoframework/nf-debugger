@@ -212,6 +212,33 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
         /// boot_set_confirmed failed.
         /// </summary>
         Confirm = 8,
+
+        /// <summary>
+        /// An update session held by another writer is open on the image.
+        /// </summary>
+        Busy = 9,
+
+        /// <summary>
+        /// Chunk offset is not the next expected offset (the reply carries it).
+        /// </summary>
+        BadOffset = 10,
+
+        /// <summary>
+        /// Final verification failed (TLV structure or SHA-256).
+        /// </summary>
+        BadImage = 11,
+
+        // Values below are host-side only: the device never sends them.
+
+        /// <summary>
+        /// Host only: the device didn't send a reply (or sent an unexpected payload) within the timeout.
+        /// </summary>
+        NoReply = 0x100,
+
+        /// <summary>
+        /// Host only: the device replied with a negative acknowledge (NACK), so the command wasn't executed.
+        /// </summary>
+        NotAcknowledged = 0x101,
     }
 
     public class Commands
