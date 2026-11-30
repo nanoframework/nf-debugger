@@ -197,7 +197,10 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                 {
                     p += FramingMarkerSize;
 
-                    while (p < data.Length && data[p] != (byte)'\n')
+                    // a line ends at its terminator or where the next frame starts (base64 never holds a marker byte)
+                    while (p < data.Length
+                           && data[p] != (byte)'\n'
+                           && !IsMarker(data, p, SmpFrameMarker.StartByte1, SmpFrameMarker.StartByte2))
                     {
                         if (data[p] != (byte)'\r')
                         {
@@ -207,7 +210,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                         p++;
                     }
 
-                    if (p < data.Length)
+                    if (p < data.Length && data[p] == (byte)'\n')
                     {
                         // skip '\n'
                         p++;

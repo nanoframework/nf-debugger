@@ -403,6 +403,23 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
+        public void TryDecode_UnterminatedMalformedFrameBeforeValidOne_StillDecodesTheValidOne()
+        {
+            var header = new SmpHeader(SmpOpCode.Read, SmpGroup.Os, 3, 0, 2);
+            byte[] payload = new byte[] { 0xA0, 0xA0 };
+            byte[] valid = new McumgrSmpFrame(header, payload).ToWireBytes();
+
+            // no line terminator: the next start marker is the only thing that ends it
+            byte[] garbage = new byte[] { 0x06, 0x09, (byte)'!', (byte)'!', (byte)'!' };
+
+            bool ok = McumgrSmpFrame.TryDecode(garbage.Concat(valid).ToArray(), out McumgrSmpFrame decoded, out int consumed);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(payload, decoded.Payload);
+            Assert.AreEqual(garbage.Length + valid.Length, consumed);
+        }
+
+        [TestMethod]
         public void TryDecode_TwoFrames_ReportsBytesConsumedByTheFirst()
         {
             byte[] first = new McumgrSmpFrame(SmpOpCode.Read, SmpGroup.Os, 1, 0, new byte[] { 0xA0 }).ToWireBytes();

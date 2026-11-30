@@ -263,6 +263,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
             {
                 var r = new CborReader(payload, CborConformanceMode.Lax);
                 r.ReadStartMap();
+                var rc = SmpReturnCode.Ok;
 
                 while (r.PeekState() != CborReaderState.EndMap)
                 {
@@ -278,6 +279,30 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                             parameters.BufCount = ReadInt32(r);
                             break;
 
+                        case "rc":
+                            // SMP v1 error, or SMP v2 protocol-level error
+                            rc = (SmpReturnCode)ReadInt32(r);
+                            break;
+
+                        case "err":
+                            // SMP v2 group-specific error: { "err": { "group": (uint), "rc": (uint) } }
+                            r.ReadStartMap();
+
+                            while (r.PeekState() != CborReaderState.EndMap)
+                            {
+                                if (r.ReadTextString() == "rc")
+                                {
+                                    rc = (SmpReturnCode)ReadInt32(r);
+                                }
+                                else
+                                {
+                                    r.SkipValue();
+                                }
+                            }
+
+                            r.ReadEndMap();
+                            break;
+
                         default:
                             r.SkipValue();
                             break;
@@ -287,7 +312,7 @@ namespace nanoFramework.Tools.Debugger.Mcumgr
                 r.ReadEndMap();
 
                 // an error reply (e.g. ENOTSUP) means the command isn't implemented, but there's a responder
-                parameters.Supported = DecodeRc(payload) == SmpReturnCode.Ok;
+                parameters.Supported = rc == SmpReturnCode.Ok;
             }
             catch
             {

@@ -53,6 +53,33 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
+        public void DecodeParameters_NonIntegerRc_IsNotSupported()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("rc");
+            w.WriteTextString("bad");
+            w.WriteEndMap();
+
+            Assert.IsFalse(McumgrClient.DecodeParameters(w.Encode()).Supported);
+        }
+
+        [TestMethod]
+        public void DecodeParameters_NonIntegerErrRc_IsNotSupported()
+        {
+            var w = new CborWriter();
+            w.WriteStartMap(1);
+            w.WriteTextString("err");
+            w.WriteStartMap(1);
+            w.WriteTextString("rc");
+            w.WriteTextString("bad");
+            w.WriteEndMap();
+            w.WriteEndMap();
+
+            Assert.IsFalse(McumgrClient.DecodeParameters(w.Encode()).Supported);
+        }
+
+        [TestMethod]
         public void DecodeParameters_OutOfRangeValue_IsRejected()
         {
             var w = new CborWriter();
