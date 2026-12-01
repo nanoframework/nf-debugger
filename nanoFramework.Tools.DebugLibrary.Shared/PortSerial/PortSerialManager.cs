@@ -454,9 +454,6 @@ namespace nanoFramework.Tools.Debugger.PortSerial
             device.ConnectionId = deviceId;
             ((PortSerial)device.ConnectionPort).BaudRate = McubootSmpProbe.BaudRate;
 
-            // never connected: it's there for the calls that go through it, like the reboot
-            device.CreateDebugEngine();
-
             if (NanoFrameworkDeviceAdd(device, cancellationToken))
             {
                 OnLogMessageAvailable(NanoDevicesEventSource.Log.ValidDevice($"{device.Description}"));
