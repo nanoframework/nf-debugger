@@ -150,10 +150,7 @@ namespace nanoFramework.Tools.Debugger.NFDevice
                     if (result._lockCount == 0)
                     {
                         // It should already have been disposed of. Fix that for good measure.
-                        lock (s_locks)
-                        {
-                            s_locks.Remove(portInstanceId);
-                        }
+                        RemoveEntry(portInstanceId, result._mutex);
 
                         result = null;
                     }
@@ -296,9 +293,22 @@ namespace nanoFramework.Tools.Debugger.NFDevice
 
             if (removeFromLocks)
             {
-                lock (s_locks)
+                RemoveEntry(_portInstanceId, _mutex);
+            }
+        }
+
+        /// <summary>
+        /// Removes the entry of a port, only if it still belongs to the given semaphore: another holder can have
+        /// registered a new entry for the same port after the semaphore has been released.
+        /// </summary>
+        private static void RemoveEntry(string portInstanceId, Semaphore mutex)
+        {
+            lock (s_locks)
+            {
+                if (s_locks.TryGetValue(portInstanceId, out var entry)
+                    && ReferenceEquals(entry.mutex, mutex))
                 {
-                    s_locks.Remove(_portInstanceId);
+                    s_locks.Remove(portInstanceId);
                 }
             }
         }
