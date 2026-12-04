@@ -2921,6 +2921,55 @@ namespace nanoFramework.Tools.Debugger
             return 0;
         }
 
+        /// <summary>
+        /// Creates a thread to run a method of a generic type, or a generic method.
+        /// </summary>
+        /// <param name="methodIndex">MethodDef index of the method.</param>
+        /// <param name="scratchPadLocation">Scratchpad location for the thread.</param>
+        /// <param name="pid">Thread to borrow the identity from.</param>
+        /// <param name="declaringType">Closed declaring type of the method. Required only if it is generic.</param>
+        /// <param name="methodArguments">Method type arguments. Required only if the method is generic.</param>
+        /// <param name="threadId">ID of the new thread.</param>
+        /// <returns>
+        /// <see langword="false"/> if the type arguments are over the limits, or the device refused the request or didn't answer
+        /// (including firmware without this command).
+        /// </returns>
+        public bool TryCreateGenericThread(
+            uint methodIndex,
+            int scratchPadLocation,
+            uint pid,
+            Commands.Debugging_Stack_GenericContext.Node declaringType,
+            IReadOnlyList<Commands.Debugging_Stack_GenericContext.Node> methodArguments,
+            out uint threadId)
+        {
+            threadId = 0;
+
+            var cmd = Commands.Debugging_Thread_CreateGeneric.Create(
+                methodIndex,
+                scratchPadLocation,
+                pid,
+                declaringType,
+                methodArguments);
+
+            if (cmd == null)
+            {
+                return false;
+            }
+
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Thread_CreateGeneric, 0, cmd);
+
+            if (reply != null
+                && reply.IsPositiveAcknowledge()
+                && reply.Payload is Commands.Debugging_Thread_CreateGeneric.Reply cmdReply
+                && cmdReply.m_pid != uint.MaxValue)
+            {
+                threadId = cmdReply.m_pid;
+                return true;
+            }
+
+            return false;
+        }
+
         public uint[] GetThreadList()
         {
             IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Thread_List, 0, null);
@@ -3052,6 +3101,33 @@ namespace nanoFramework.Tools.Debugger
             IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Stack_Info, 0, cmd);
 
             return reply != null ? reply.Payload as Commands.Debugging_Stack_Info.Reply : null;
+        }
+
+        /// <summary>
+        /// Gets the type arguments of a stack frame.
+        /// </summary>
+        /// <param name="pid">Thread ID.</param>
+        /// <param name="depth">Depth of the stack frame.</param>
+        /// <returns>
+        /// The generic context of the frame, or <see langword="null"/> if the device refused the request or didn't answer
+        /// (including firmware without this command), or the reply is malformed.
+        /// </returns>
+        public Commands.Debugging_Stack_GenericContext.Result GetStackGenericContext(uint pid, uint depth)
+        {
+            Commands.Debugging_Stack_GenericContext cmd = new Commands.Debugging_Stack_GenericContext
+            {
+                m_pid = pid,
+                m_depth = depth
+            };
+
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Stack_GenericContext, 0, cmd);
+
+            if (reply == null || !reply.IsPositiveAcknowledge())
+            {
+                return null;
+            }
+
+            return (reply.Payload as Commands.Debugging_Stack_GenericContext.Reply)?.Parse();
         }
 
         //--//
@@ -3197,6 +3273,38 @@ namespace nanoFramework.Tools.Debugger
         public RuntimeValue GetStaticFieldValue(uint fd)
         {
             return GetFieldValue(null, 0, fd);
+        }
+
+        /// <summary>
+        /// Reads a static field of a closed generic type.
+        /// </summary>
+        /// <param name="fd">FieldDef index of the field.</param>
+        /// <param name="declaringType">Closed declaring type of the field.</param>
+        /// <returns>
+        /// The value, or <see langword="null"/> if the type arguments are over the limits, or the device refused the request
+        /// (including when that instantiation has no statics yet) or didn't answer (including firmware without this command).
+        /// </returns>
+        public RuntimeValue GetGenericStaticFieldValue(
+            uint fd,
+            Commands.Debugging_Stack_GenericContext.Node declaringType)
+        {
+            var cmd = Commands.Debugging_Value_GetGenericStaticField.Create(fd, declaringType);
+
+            if (cmd == null)
+            {
+                return null;
+            }
+
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Value_GetGenericStaticField, 0, cmd);
+
+            if (reply != null
+                && reply.IsPositiveAcknowledge()
+                && reply.Payload is Commands.Debugging_Value_Reply cmdReply)
+            {
+                return RuntimeValue.Convert(this, cmdReply.m_values);
+            }
+
+            return null;
         }
 
         internal RuntimeValue AssignRuntimeValue(uint heapblockSrc, uint heapblockDst)
