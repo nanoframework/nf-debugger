@@ -1170,10 +1170,12 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
         public const uint c_Debugging_Thread_GetException = 0x00020016; // Gets the current exception.
         public const uint c_Debugging_Thread_Unwind = 0x00020017; // Unwinds to given stack frame.
         public const uint c_Debugging_Thread_CreateEx = 0x00020018; // Creates a new thread as Debugging_Thread_Create that borrows the identity of another thread.
+        public const uint c_Debugging_Thread_CreateGeneric = 0x00020019; // Debugging_Thread_CreateEx with type arguments.
         public const uint c_Debugging_Thread_Get = 0x00021000; // Gets the current thread.
 
         public const uint c_Debugging_Stack_Info = 0x00020020; // Gets more info on a stack frame.
         public const uint c_Debugging_Stack_SetIP = 0x00020021; // Sets the IP on a given stack frame.
+        public const uint c_Debugging_Stack_GenericContext = 0x00020022; // Gets the type arguments of a stack frame.
 
         public const uint c_Debugging_Value_ResizeScratchPad = 0x00020030; // Resizes the scratchpad area.
         public const uint c_Debugging_Value_GetStack = 0x00020031; // Reads a value from the stack frame.
@@ -1187,6 +1189,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
         public const uint c_Debugging_Value_AllocateString = 0x00020039; // Creates a new instance of a string.
         public const uint c_Debugging_Value_AllocateArray = 0x0002003A; // Creates a new instance of an array.
         public const uint c_Debugging_Value_Assign = 0x0002003B; // Assigns a value to another value.
+        public const uint c_Debugging_Value_GetGenericStaticField = 0x0002003C; // Reads a static field of a closed generic type.
 
         public const uint c_Debugging_TypeSys_Assemblies = 0x00020040; // Lists all the assemblies in the system.
         public const uint c_Debugging_TypeSys_AppDomains = 0x00020044; // Lists all the AppDomans loaded.
@@ -1876,6 +1879,77 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             }
         }
 
+        ///////////////////////////////////////////////////////////////////////////////////////
+        // KEEP IN SYNC WITH native 'Debugging_Thread_CreateGeneric' in nanoCLR_Debugging.h  //
+        ///////////////////////////////////////////////////////////////////////////////////////
+
+        public class Debugging_Thread_CreateGeneric
+        {
+            public uint m_md;
+            public int m_scratchPad;
+            public uint m_pid;
+            public uint m_typeNodes;
+            public uint m_methodArguments;
+            public uint m_methodNodes;
+
+            // fixed size array: all the entries are always sent
+            public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
+
+            public class Reply
+            {
+                public uint m_pid = uint.MaxValue;
+            }
+
+            /// <summary>
+            /// Builds the request.
+            /// </summary>
+            /// <returns>The request, or <see langword="null"/> if the type arguments are over the limits.</returns>
+            internal static Debugging_Thread_CreateGeneric Create(
+                uint md,
+                int scratchPad,
+                uint pid,
+                Debugging_Stack_GenericContext.Node declaringType,
+                IReadOnlyList<Debugging_Stack_GenericContext.Node> methodArguments)
+            {
+                var request = new Debugging_Thread_CreateGeneric
+                {
+                    m_md = md,
+                    m_scratchPad = scratchPad,
+                    m_pid = pid
+                };
+
+                int used = 0;
+
+                if (declaringType != null
+                    && !declaringType.TryWrite(request.m_nodes, ref used, Debugging_Stack_GenericContext.c_MaxRecordNodes))
+                {
+                    return null;
+                }
+
+                request.m_typeNodes = (uint)used;
+
+                if (methodArguments != null)
+                {
+                    // the device record for the method arguments uses one node for its root
+                    int end = used + Debugging_Stack_GenericContext.c_MaxRecordNodes - 1;
+
+                    foreach (var argument in methodArguments)
+                    {
+                        if (argument == null || !argument.TryWrite(request.m_nodes, ref used, end))
+                        {
+                            return null;
+                        }
+                    }
+
+                    request.m_methodArguments = (uint)methodArguments.Count;
+                }
+
+                request.m_methodNodes = (uint)used - request.m_typeNodes;
+
+                return request;
+            }
+        }
+
         public class Debugging_Thread_List
         {
             public class Reply : IConverter
@@ -2051,6 +2125,239 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             public uint m_depthOfEvalStack;
         }
 
+        ///////////////////////////////////////////////////////////////////////////////////////
+        // KEEP IN SYNC WITH native 'Debugging_Stack_GenericContext' in nanoCLR_Debugging.h  //
+        ///////////////////////////////////////////////////////////////////////////////////////
+
+        public class Debugging_Stack_GenericContext
+        {
+            /// <summary>
+            /// Maximum number of nodes in a reply.
+            /// </summary>
+            public const int c_MaxNodes = 32;
+
+            /// <summary>
+            /// Maximum number of nodes of a type that a request can register in the device.
+            /// </summary>
+            public const int c_MaxRecordNodes = 16;
+
+            // size of native 'Node': uint TypeDef index, data type, array levels, argument count, position
+            internal const int c_NodeSize = 8;
+
+            public uint m_pid;
+            public uint m_depth;
+
+            /// <summary>
+            /// Variable length reply: three counters followed by (type nodes + method nodes) nodes.
+            /// </summary>
+            public class Reply : IConverter
+            {
+                // size of the three counters
+                private const int HeaderSize = 3 * sizeof(uint);
+
+                // all fields are ignored by the converter: the reply is parsed in PrepareForDeserialize
+                [IgnoreDataMember]
+                private byte[] _data;
+
+                public void PrepareForDeserialize(int size, byte[] data, Converter converter)
+                {
+                    _data = data;
+                }
+
+                /// <summary>
+                /// Parses the reply.
+                /// </summary>
+                /// <returns>The generic context, or <see langword="null"/> if the reply is malformed.</returns>
+                internal Result Parse()
+                {
+                    if (_data == null || _data.Length < HeaderSize)
+                    {
+                        return null;
+                    }
+
+                    uint typeNodes = BitConverter.ToUInt32(_data, 0);
+                    uint methodArguments = BitConverter.ToUInt32(_data, 4);
+                    uint methodNodes = BitConverter.ToUInt32(_data, 8);
+
+                    // check each counter on its own first, so the sum can't overflow
+                    if (typeNodes > c_MaxNodes
+                        || methodNodes > c_MaxNodes
+                        || typeNodes + methodNodes > c_MaxNodes
+                        || methodArguments > methodNodes
+                        || (methodArguments == 0 && methodNodes != 0)
+                        || _data.Length != HeaderSize + (int)(typeNodes + methodNodes) * c_NodeSize)
+                    {
+                        return null;
+                    }
+
+                    int index = 0;
+                    Node declaringType = null;
+
+                    if (typeNodes > 0)
+                    {
+                        declaringType = ParseNode(ref index, (int)typeNodes);
+
+                        // the type nodes have to be exactly one tree
+                        if (declaringType == null || index != typeNodes)
+                        {
+                            return null;
+                        }
+                    }
+
+                    int end = (int)(typeNodes + methodNodes);
+                    var arguments = new Node[methodArguments];
+
+                    for (int i = 0; i < arguments.Length; i++)
+                    {
+                        arguments[i] = ParseNode(ref index, end);
+
+                        if (arguments[i] == null)
+                        {
+                            return null;
+                        }
+                    }
+
+                    return index == end ? new Result(declaringType, arguments) : null;
+                }
+
+                // reads the preorder tree starting at 'index', without going past 'end'
+                private Node ParseNode(ref int index, int end)
+                {
+                    if (index >= end)
+                    {
+                        return null;
+                    }
+
+                    int offset = HeaderSize + index * c_NodeSize;
+                    index++;
+
+                    var arguments = new Node[_data[offset + 6]];
+
+                    // each argument takes at least one node
+                    if (arguments.Length > end - index)
+                    {
+                        return null;
+                    }
+
+                    for (int i = 0; i < arguments.Length; i++)
+                    {
+                        arguments[i] = ParseNode(ref index, end);
+
+                        if (arguments[i] == null)
+                        {
+                            return null;
+                        }
+                    }
+
+                    // byte at offset 7 is the position, not used
+                    return new Node(
+                        BitConverter.ToUInt32(_data, offset),
+                        (nanoClrDataType)_data[offset + 4],
+                        _data[offset + 5],
+                        arguments);
+                }
+            }
+
+            /// <summary>
+            /// A type in a generic context.
+            /// </summary>
+            public class Node
+            {
+                /// <summary>
+                /// Creates a closed type.
+                /// </summary>
+                /// <param name="typeDefIndex">TypeDef index of the type (of the element type, for an array).</param>
+                /// <param name="dataType">CLR data type.</param>
+                /// <param name="arrayLevels">Number of array levels; 0 if the type is not an array.</param>
+                /// <param name="arguments">Type arguments; <see langword="null"/> if the type is not generic.</param>
+                public Node(
+                    uint typeDefIndex,
+                    nanoClrDataType dataType,
+                    byte arrayLevels = 0,
+                    IReadOnlyList<Node> arguments = null)
+                {
+                    TypeDefIndex = typeDefIndex;
+                    DataType = dataType;
+                    ArrayLevels = arrayLevels;
+                    Arguments = arguments ?? Array.Empty<Node>();
+                }
+
+                /// <summary>
+                /// TypeDef index of the type (of the element type, for an array).
+                /// </summary>
+                public uint TypeDefIndex { get; }
+
+                /// <summary>
+                /// CLR data type.
+                /// </summary>
+                public nanoClrDataType DataType { get; }
+
+                /// <summary>
+                /// Number of array levels; 0 if the type is not an array.
+                /// </summary>
+                public byte ArrayLevels { get; }
+
+                /// <summary>
+                /// Type arguments of this type; empty if it's not generic.
+                /// </summary>
+                public IReadOnlyList<Node> Arguments { get; }
+
+                // writes this type in preorder, without going past node 'end'
+                internal bool TryWrite(byte[] buffer, ref int index, int end)
+                {
+                    if (index >= end)
+                    {
+                        return false;
+                    }
+
+                    int offset = index * c_NodeSize;
+                    index++;
+
+                    BitConverter.GetBytes(TypeDefIndex).CopyTo(buffer, offset);
+                    buffer[offset + 4] = (byte)DataType;
+                    buffer[offset + 5] = ArrayLevels;
+                    buffer[offset + 6] = (byte)Arguments.Count;
+                    // position is 0 for a closed type
+                    buffer[offset + 7] = 0;
+
+                    foreach (var argument in Arguments)
+                    {
+                        if (argument == null || !argument.TryWrite(buffer, ref index, end))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }
+            }
+
+            /// <summary>
+            /// Generic context of a stack frame.
+            /// </summary>
+            public class Result
+            {
+                internal Result(
+                    Node declaringType,
+                    IReadOnlyList<Node> methodArguments)
+                {
+                    DeclaringType = declaringType;
+                    MethodArguments = methodArguments;
+                }
+
+                /// <summary>
+                /// The type declaring the method, with the class type arguments in <see cref="Node.Arguments"/>.
+                /// <see langword="null"/> if the device didn't provide it.
+                /// </summary>
+                public Node DeclaringType { get; }
+
+                /// <summary>
+                /// The method type arguments, in declaration order. Empty if the device didn't provide them.
+                /// </summary>
+                public IReadOnlyList<Node> MethodArguments { get; }
+            }
+        }
+
         public class Debugging_Value_Reply : IConverter
         {
             public Debugging_Value[] m_values;
@@ -2174,6 +2481,47 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             public int m_index;
 
             // Reply is Debugging_Value_Reply
+        }
+
+        //////////////////////////////////////////////////////////////////////////////////////////////
+        // KEEP IN SYNC WITH native 'Debugging_Value_GetGenericStaticField' in nanoCLR_Debugging.h  //
+        //////////////////////////////////////////////////////////////////////////////////////////////
+
+        public class Debugging_Value_GetGenericStaticField
+        {
+            public uint m_fd;
+            public uint m_typeNodes;
+
+            // fixed size array: all the entries are always sent
+            public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
+
+            // Reply is Debugging_Value_Reply
+
+            /// <summary>
+            /// Builds the request.
+            /// </summary>
+            /// <returns>The request, or <see langword="null"/> if the type is missing or over the limits.</returns>
+            internal static Debugging_Value_GetGenericStaticField Create(
+                uint fd,
+                Debugging_Stack_GenericContext.Node declaringType)
+            {
+                var request = new Debugging_Value_GetGenericStaticField
+                {
+                    m_fd = fd
+                };
+
+                int used = 0;
+
+                if (declaringType == null
+                    || !declaringType.TryWrite(request.m_nodes, ref used, Debugging_Stack_GenericContext.c_MaxRecordNodes))
+                {
+                    return null;
+                }
+
+                request.m_typeNodes = (uint)used;
+
+                return request;
+            }
         }
 
         public class Debugging_Value_SetBlock
@@ -2639,6 +2987,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
 
                     case c_Debugging_Thread_Create: return new Debugging_Thread_Create.Reply();
                     case c_Debugging_Thread_CreateEx: return new Debugging_Thread_CreateEx.Reply();
+                    case c_Debugging_Thread_CreateGeneric: return new Debugging_Thread_CreateGeneric.Reply();
                     case c_Debugging_Thread_List: return new Debugging_Thread_List.Reply();
                     case c_Debugging_Thread_Stack: return new Debugging_Thread_Stack.Reply();
                     case c_Debugging_Thread_Kill: return new Debugging_Thread_Kill.Reply();
@@ -2646,6 +2995,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                     case c_Debugging_Thread_Get: return new Debugging_Value_Reply();
 
                     case c_Debugging_Stack_Info: return new Debugging_Stack_Info.Reply();
+                    case c_Debugging_Stack_GenericContext: return new Debugging_Stack_GenericContext.Reply();
 
                     case c_Debugging_Value_GetStack: return new Debugging_Value_Reply();
                     case c_Debugging_Value_GetField: return new Debugging_Value_Reply();
@@ -2656,6 +3006,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                     case c_Debugging_Value_AllocateString: return new Debugging_Value_Reply();
                     case c_Debugging_Value_AllocateArray: return new Debugging_Value_Reply();
                     case c_Debugging_Value_Assign: return new Debugging_Value_Reply();
+                    case c_Debugging_Value_GetGenericStaticField: return new Debugging_Value_Reply();
 
                     case c_Debugging_TypeSys_Assemblies: return new Debugging_TypeSys_Assemblies.Reply();
                     case c_Debugging_TypeSys_AppDomains: return new Debugging_TypeSys_AppDomains.Reply();
@@ -2725,6 +3076,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
 
                     case c_Debugging_Thread_Create: return new Debugging_Thread_Create();
                     case c_Debugging_Thread_CreateEx: return new Debugging_Thread_CreateEx();
+                    case c_Debugging_Thread_CreateGeneric: return new Debugging_Thread_CreateGeneric();
                     case c_Debugging_Thread_List: return new Debugging_Thread_List();
                     case c_Debugging_Thread_Stack: return new Debugging_Thread_Stack();
                     case c_Debugging_Thread_Kill: return new Debugging_Thread_Kill();
@@ -2736,6 +3088,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
 
                     case c_Debugging_Stack_Info: return new Debugging_Stack_Info();
                     case c_Debugging_Stack_SetIP: return new Debugging_Stack_SetIP();
+                    case c_Debugging_Stack_GenericContext: return new Debugging_Stack_GenericContext();
 
                     case c_Debugging_Value_ResizeScratchPad: return new Debugging_Value_ResizeScratchPad();
                     case c_Debugging_Value_GetStack: return new Debugging_Value_GetStack();
@@ -2749,6 +3102,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                     case c_Debugging_Value_AllocateString: return new Debugging_Value_AllocateString();
                     case c_Debugging_Value_AllocateArray: return new Debugging_Value_AllocateArray();
                     case c_Debugging_Value_Assign: return new Debugging_Value_Assign();
+                    case c_Debugging_Value_GetGenericStaticField: return new Debugging_Value_GetGenericStaticField();
 
                     case c_Debugging_TypeSys_Assemblies: return new Debugging_TypeSys_Assemblies();
                     case c_Debugging_TypeSys_AppDomains: return new Debugging_TypeSys_AppDomains();
