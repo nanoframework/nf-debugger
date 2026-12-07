@@ -96,6 +96,8 @@ namespace nanoFramework.Tools.Debugger
             [Commands.c_Debugging_Value_AllocateArray] = "Value_AllocateArray",
             [Commands.c_Debugging_Value_Assign] = "Value_Assign",
             [Commands.c_Debugging_Value_GetGenericStaticField] = "Value_GetGenericStaticField",
+            [Commands.c_Debugging_Value_GenericContext] = "Value_GenericContext",
+            [Commands.c_Debugging_Value_AllocateGenericObject] = "Value_AllocateGenericObject",
             [Commands.c_Debugging_TypeSys_Assemblies] = "TypeSys_Assemblies",
             [Commands.c_Debugging_TypeSys_AppDomains] = "TypeSys_AppDomains",
             [Commands.c_Debugging_Resolve_Assembly] = "Resolve_Assembly",
