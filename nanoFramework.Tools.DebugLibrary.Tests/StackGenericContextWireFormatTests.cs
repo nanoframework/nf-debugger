@@ -97,6 +97,22 @@ namespace nanoFramework.Tools.Debugger.Tests
         }
 
         [TestMethod]
+        public void SerializesAllocateGenericObject()
+        {
+            var request = Commands.Debugging_Value_AllocateGenericObject.Create(3, TypeWithNodes(2));
+
+            byte[] data = new Converter().Serialize(request);
+
+            Assert.AreEqual(2 * 4 + 32 * 8, data.Length);
+            CollectionAssert.AreEqual(new uint[] { 3, 2 }, ReadWords(data, 2));
+            Assert.AreEqual(1u, BitConverter.ToUInt32(data, 8));
+
+            Assert.IsNotNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, TypeWithNodes(16)));
+            Assert.IsNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, TypeWithNodes(17)));
+            Assert.IsNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, null));
+        }
+
+        [TestMethod]
         public void EnforcesRequestLimits()
         {
             Assert.IsNotNull(Commands.Debugging_Value_GetGenericStaticField.Create(1, TypeWithNodes(16)));

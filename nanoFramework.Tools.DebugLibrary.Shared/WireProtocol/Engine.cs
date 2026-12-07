@@ -3455,6 +3455,72 @@ namespace nanoFramework.Tools.Debugger
             return GetRuntimeValue(Commands.c_Debugging_Value_AllocateObject, cmd);
         }
 
+        /// <summary>
+        /// Creates a new instance of a closed generic type, without running a constructor.
+        /// </summary>
+        /// <param name="scratchPadLocation">Scratchpad location for the instance.</param>
+        /// <param name="type">Closed type to allocate.</param>
+        /// <returns>
+        /// The instance, or <see langword="null"/> if the type is missing or over the limits, or the device refused
+        /// the request or didn't answer (including firmware without this command).
+        /// </returns>
+        public RuntimeValue AllocateGenericObject(
+            int scratchPadLocation,
+            Commands.Debugging_Stack_GenericContext.Node type)
+        {
+            var cmd = Commands.Debugging_Value_AllocateGenericObject.Create(scratchPadLocation, type);
+
+            if (cmd == null)
+            {
+                return null;
+            }
+
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Value_AllocateGenericObject, 0, cmd);
+
+            if (reply != null
+                && reply.IsPositiveAcknowledge()
+                && reply.Payload is Commands.Debugging_Value_Reply cmdReply)
+            {
+                return RuntimeValue.Convert(this, cmdReply.m_values);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets the closed declaring type of a method, as seen by an object.
+        /// </summary>
+        /// <param name="receiver">Object the method is called on.</param>
+        /// <param name="md">MethodDef index of the method, as resolved for the object.</param>
+        /// <returns>
+        /// The closed declaring type, or <see langword="null"/> if it isn't generic or can't be resolved, or the device
+        /// refused the request or didn't answer (including firmware without this command), or the reply is malformed.
+        /// </returns>
+        public Commands.Debugging_Stack_GenericContext.Node GetValueGenericContext(
+            RuntimeValue receiver,
+            uint md)
+        {
+            if (receiver == null)
+            {
+                return null;
+            }
+
+            Commands.Debugging_Value_GenericContext cmd = new Commands.Debugging_Value_GenericContext
+            {
+                m_heapblock = receiver.ReferenceId,
+                m_md = md
+            };
+
+            IncomingMessage reply = PerformSyncRequest(Commands.c_Debugging_Value_GenericContext, 0, cmd);
+
+            if (reply == null || !reply.IsPositiveAcknowledge())
+            {
+                return null;
+            }
+
+            return (reply.Payload as Commands.Debugging_Stack_GenericContext.Reply)?.Parse()?.DeclaringType;
+        }
+
         public RuntimeValue AllocateString(int scratchPadLocation, string val)
         {
             Commands.Debugging_Value_AllocateString cmd = new Commands.Debugging_Value_AllocateString

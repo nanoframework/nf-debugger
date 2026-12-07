@@ -1190,6 +1190,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
         public const uint c_Debugging_Value_AllocateArray = 0x0002003A; // Creates a new instance of an array.
         public const uint c_Debugging_Value_Assign = 0x0002003B; // Assigns a value to another value.
         public const uint c_Debugging_Value_GetGenericStaticField = 0x0002003C; // Reads a static field of a closed generic type.
+        public const uint c_Debugging_Value_GenericContext = 0x0002003D; // Gets the closed declaring type of a method for an object.
+        public const uint c_Debugging_Value_AllocateGenericObject = 0x0002003E; // Creates a new instance of a closed generic type.
 
         public const uint c_Debugging_TypeSys_Assemblies = 0x00020040; // Lists all the assemblies in the system.
         public const uint c_Debugging_TypeSys_AppDomains = 0x00020044; // Lists all the AppDomans loaded.
@@ -2524,6 +2526,59 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             }
         }
 
+        /////////////////////////////////////////////////////////////////////////////////////
+        // KEEP IN SYNC WITH native 'Debugging_Value_GenericContext' in nanoCLR_Debugging.h //
+        /////////////////////////////////////////////////////////////////////////////////////
+
+        public class Debugging_Value_GenericContext
+        {
+            public uint m_heapblock;
+            public uint m_md;
+
+            // Reply is Debugging_Stack_GenericContext.Reply
+        }
+
+        //////////////////////////////////////////////////////////////////////////////////////////////
+        // KEEP IN SYNC WITH native 'Debugging_Value_AllocateGenericObject' in nanoCLR_Debugging.h  //
+        //////////////////////////////////////////////////////////////////////////////////////////////
+
+        public class Debugging_Value_AllocateGenericObject
+        {
+            public int m_index;
+            public uint m_typeNodes;
+
+            // fixed size array: all the entries are always sent
+            public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
+
+            // Reply is Debugging_Value_Reply
+
+            /// <summary>
+            /// Builds the request.
+            /// </summary>
+            /// <returns>The request, or <see langword="null"/> if the type is missing or over the limits.</returns>
+            internal static Debugging_Value_AllocateGenericObject Create(
+                int index,
+                Debugging_Stack_GenericContext.Node type)
+            {
+                var request = new Debugging_Value_AllocateGenericObject
+                {
+                    m_index = index
+                };
+
+                int used = 0;
+
+                if (type == null
+                    || !type.TryWrite(request.m_nodes, ref used, Debugging_Stack_GenericContext.c_MaxRecordNodes))
+                {
+                    return null;
+                }
+
+                request.m_typeNodes = (uint)used;
+
+                return request;
+            }
+        }
+
         public class Debugging_Value_SetBlock
         {
             public uint m_heapblock;
@@ -3007,6 +3062,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                     case c_Debugging_Value_AllocateArray: return new Debugging_Value_Reply();
                     case c_Debugging_Value_Assign: return new Debugging_Value_Reply();
                     case c_Debugging_Value_GetGenericStaticField: return new Debugging_Value_Reply();
+                    case c_Debugging_Value_GenericContext: return new Debugging_Stack_GenericContext.Reply();
+                    case c_Debugging_Value_AllocateGenericObject: return new Debugging_Value_Reply();
 
                     case c_Debugging_TypeSys_Assemblies: return new Debugging_TypeSys_Assemblies.Reply();
                     case c_Debugging_TypeSys_AppDomains: return new Debugging_TypeSys_AppDomains.Reply();
@@ -3103,6 +3160,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                     case c_Debugging_Value_AllocateArray: return new Debugging_Value_AllocateArray();
                     case c_Debugging_Value_Assign: return new Debugging_Value_Assign();
                     case c_Debugging_Value_GetGenericStaticField: return new Debugging_Value_GetGenericStaticField();
+                    case c_Debugging_Value_GenericContext: return new Debugging_Value_GenericContext();
+                    case c_Debugging_Value_AllocateGenericObject: return new Debugging_Value_AllocateGenericObject();
 
                     case c_Debugging_TypeSys_Assemblies: return new Debugging_TypeSys_Assemblies();
                     case c_Debugging_TypeSys_AppDomains: return new Debugging_TypeSys_AppDomains();
