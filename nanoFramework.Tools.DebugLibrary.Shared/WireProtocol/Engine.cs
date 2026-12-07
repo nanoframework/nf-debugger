@@ -29,6 +29,10 @@ namespace nanoFramework.Tools.Debugger
         /// </summary>
         private const int _InterRequestSleep = 2;
 
+        // After a pause the CLR can still be completing the current instruction or native call:
+        // wait this long before erasing or writing the flash it executes from.
+        internal const int ExecutionStopSettleTime = 500;
+
         /// <summary>
         /// This constant is to be used in progress report when performing delete operation.
         /// </summary>
@@ -1985,6 +1989,13 @@ namespace nanoFramework.Tools.Debugger
             MonitorImageErrorCode result = MonitorImageErrorCode.Success;
             int resyncCount = 0;
 
+            if (imageIndex == 1)
+            {
+                // the caller is supposed to have just stopped the execution
+                // so we need to wait a bit for the CLR to settle down, as the execution may have just been stopped
+                Thread.Sleep(ExecutionStopSettleTime);
+            }
+
             while (count > 0)
             {
                 Commands.Monitor_ImageWrite cmd = new Commands.Monitor_ImageWrite();
@@ -2113,6 +2124,13 @@ namespace nanoFramework.Tools.Debugger
                 ImageIndex = imageIndex,
                 SlotIndex = slotIndex
             };
+
+            if (imageIndex == 1)
+            {
+                // the caller is supposed to have just stopped the execution before erasing a deployment image
+                // so we need to wait a bit for the CLR to settle down
+                Thread.Sleep(ExecutionStopSettleTime);
+            }
 
             IncomingMessage reply = PerformSyncRequest(Commands.c_Monitor_ImageErase, 0, cmd, Math.Max(4 * DefaultTimeout, ImageEraseTimeout));
 
@@ -2507,9 +2525,6 @@ namespace nanoFramework.Tools.Debugger
                 {
                     if (cmdReply.CurrentState != (uint)Commands.DebuggingExecutionChangeConditions.State.Unknown)
                     {
-                        // need to let the device settle after the command is executed
-                        Thread.Sleep(500);
-
                         return true;
                     }
                 }
@@ -4252,6 +4267,9 @@ namespace nanoFramework.Tools.Debugger
                     return false;
                 }
             }
+
+            // wait even if it was already stopped: the caller may have just done it
+            Thread.Sleep(ExecutionStopSettleTime);
 
             if (Capabilities.IncrementalDeployment)
             {

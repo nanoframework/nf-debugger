@@ -660,6 +660,9 @@ namespace nanoFramework.Tools.Debugger
                         return false;
                     }
                 }
+
+                // wait even if it was already stopped: the caller may have just done it
+                Thread.Sleep(Engine.ExecutionStopSettleTime);
             }
 
             List<Commands.Monitor_FlashSectorMap.FlashSectorData> eraseSectors = new List<Commands.Monitor_FlashSectorMap.FlashSectorData>();
@@ -1721,6 +1724,8 @@ namespace nanoFramework.Tools.Debugger
             if (DebugEngine.IsConnectedTonanoCLR)
             {
                 DebugEngine.PauseExecution();
+
+                Thread.Sleep(Engine.ExecutionStopSettleTime);
             }
 
             return true;
