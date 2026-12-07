@@ -659,6 +659,8 @@ namespace nanoFramework.Tools.Debugger
 
                         return false;
                     }
+
+                    Thread.Sleep(Engine.ExecutionStopSettleTime);
                 }
             }
 
