@@ -1989,6 +1989,13 @@ namespace nanoFramework.Tools.Debugger
             MonitorImageErrorCode result = MonitorImageErrorCode.Success;
             int resyncCount = 0;
 
+            if (imageIndex == 1)
+            {
+                // the caller is supposed to have just stopped the execution
+                // so we need to wait a bit for the CLR to settle down, as the execution may have just been stopped
+                Thread.Sleep(ExecutionStopSettleTime);
+            }
+
             while (count > 0)
             {
                 Commands.Monitor_ImageWrite cmd = new Commands.Monitor_ImageWrite();
@@ -4259,9 +4266,10 @@ namespace nanoFramework.Tools.Debugger
                     log?.Report("*** ERROR: failed to pause execution in device, aborting deployment ***");
                     return false;
                 }
-
-                Thread.Sleep(ExecutionStopSettleTime);
             }
+
+            // wait even if it was already stopped: the caller may have just done it
+            Thread.Sleep(ExecutionStopSettleTime);
 
             if (Capabilities.IncrementalDeployment)
             {
