@@ -79,10 +79,9 @@ namespace nanoFramework.Tools.Debugger.Tests
 
             byte[] data = new Converter().Serialize(request);
 
-            Assert.AreEqual(6 * 4 + 32 * 8, data.Length);
+            Assert.AreEqual(6 * 4 + 3 * 8, data.Length);
             CollectionAssert.AreEqual(new uint[] { 10, uint.MaxValue, 12, 2, 1, 1 }, ReadWords(data, 6));
-            CollectionAssert.AreEqual(replyData.Skip(12).ToArray(), data.Skip(24).Take(3 * 8).ToArray());
-            Assert.IsTrue(data.Skip(24 + 3 * 8).All(b => b == 0));
+            CollectionAssert.AreEqual(replyData.Skip(12).ToArray(), data.Skip(24).ToArray());
         }
 
         [TestMethod]
@@ -92,7 +91,7 @@ namespace nanoFramework.Tools.Debugger.Tests
 
             byte[] data = new Converter().Serialize(request);
 
-            Assert.AreEqual(2 * 4 + 32 * 8, data.Length);
+            Assert.AreEqual(2 * 4 + 2 * 8, data.Length);
             CollectionAssert.AreEqual(new uint[] { 10, 2 }, ReadWords(data, 2));
         }
 
@@ -103,13 +102,21 @@ namespace nanoFramework.Tools.Debugger.Tests
 
             byte[] data = new Converter().Serialize(request);
 
-            Assert.AreEqual(2 * 4 + 32 * 8, data.Length);
+            Assert.AreEqual(2 * 4 + 2 * 8, data.Length);
             CollectionAssert.AreEqual(new uint[] { 3, 2 }, ReadWords(data, 2));
             Assert.AreEqual(1u, BitConverter.ToUInt32(data, 8));
 
             Assert.IsNotNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, TypeWithNodes(16)));
             Assert.IsNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, TypeWithNodes(17)));
             Assert.IsNull(Commands.Debugging_Value_AllocateGenericObject.Create(0, null));
+        }
+
+        [TestMethod]
+        public void SerializesNonGenericRequestWithoutNodes()
+        {
+            byte[] data = new Converter().Serialize(CreateThread(null));
+
+            Assert.AreEqual(6 * 4, data.Length);
         }
 
         [TestMethod]

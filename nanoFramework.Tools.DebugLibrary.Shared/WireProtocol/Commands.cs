@@ -1894,7 +1894,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             public uint m_methodArguments;
             public uint m_methodNodes;
 
-            // fixed size array: all the entries are always sent
+            // only the declared nodes are sent: all of them don't fit in the smallest packet sizes
             public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
 
             public class Reply
@@ -1947,6 +1947,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                 }
 
                 request.m_methodNodes = (uint)used - request.m_typeNodes;
+
+                Array.Resize(ref request.m_nodes, used * Debugging_Stack_GenericContext.c_NodeSize);
 
                 return request;
             }
@@ -2494,7 +2496,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             public uint m_fd;
             public uint m_typeNodes;
 
-            // fixed size array: all the entries are always sent
+            // only the declared nodes are sent: all of them don't fit in the smallest packet sizes
             public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
 
             // Reply is Debugging_Value_Reply
@@ -2522,6 +2524,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
 
                 request.m_typeNodes = (uint)used;
 
+                Array.Resize(ref request.m_nodes, used * Debugging_Stack_GenericContext.c_NodeSize);
+
                 return request;
             }
         }
@@ -2547,7 +2551,7 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
             public int m_index;
             public uint m_typeNodes;
 
-            // fixed size array: all the entries are always sent
+            // only the declared nodes are sent: all of them don't fit in the smallest packet sizes
             public byte[] m_nodes = new byte[Debugging_Stack_GenericContext.c_MaxNodes * Debugging_Stack_GenericContext.c_NodeSize];
 
             // Reply is Debugging_Value_Reply
@@ -2574,6 +2578,8 @@ namespace nanoFramework.Tools.Debugger.WireProtocol
                 }
 
                 request.m_typeNodes = (uint)used;
+
+                Array.Resize(ref request.m_nodes, used * Debugging_Stack_GenericContext.c_NodeSize);
 
                 return request;
             }

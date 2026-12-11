@@ -2946,7 +2946,7 @@ namespace nanoFramework.Tools.Debugger
         /// <param name="methodArguments">Method type arguments. Required only if the method is generic.</param>
         /// <param name="threadId">ID of the new thread.</param>
         /// <returns>
-        /// <see langword="false"/> if the type arguments are over the limits, or the device refused the request or didn't answer
+        /// <see langword="false"/> if the type arguments are over the limits or don't fit in the device packet, or the device refused the request or didn't answer
         /// (including firmware without this command).
         /// </returns>
         public bool TryCreateGenericThread(
@@ -2966,7 +2966,7 @@ namespace nanoFramework.Tools.Debugger
                 declaringType,
                 methodArguments);
 
-            if (cmd == null)
+            if (cmd == null || !FitsInPacket(cmd))
             {
                 return false;
             }
@@ -3296,7 +3296,7 @@ namespace nanoFramework.Tools.Debugger
         /// <param name="fd">FieldDef index of the field.</param>
         /// <param name="declaringType">Closed declaring type of the field.</param>
         /// <returns>
-        /// The value, or <see langword="null"/> if the type arguments are over the limits, or the device refused the request
+        /// The value, or <see langword="null"/> if the type arguments are over the limits or don't fit in the device packet, or the device refused the request
         /// (including when that instantiation has no statics yet) or didn't answer (including firmware without this command).
         /// </returns>
         public RuntimeValue GetGenericStaticFieldValue(
@@ -3305,7 +3305,7 @@ namespace nanoFramework.Tools.Debugger
         {
             var cmd = Commands.Debugging_Value_GetGenericStaticField.Create(fd, declaringType);
 
-            if (cmd == null)
+            if (cmd == null || !FitsInPacket(cmd))
             {
                 return null;
             }
@@ -3476,7 +3476,7 @@ namespace nanoFramework.Tools.Debugger
         /// <param name="scratchPadLocation">Scratchpad location for the instance.</param>
         /// <param name="type">Closed type to allocate.</param>
         /// <returns>
-        /// The instance, or <see langword="null"/> if the type is missing or over the limits, or the device refused
+        /// The instance, or <see langword="null"/> if the type is missing, over the limits or doesn't fit in the device packet, or the device refused
         /// the request or didn't answer (including firmware without this command).
         /// </returns>
         public RuntimeValue AllocateGenericObject(
@@ -3485,7 +3485,7 @@ namespace nanoFramework.Tools.Debugger
         {
             var cmd = Commands.Debugging_Value_AllocateGenericObject.Create(scratchPadLocation, type);
 
-            if (cmd == null)
+            if (cmd == null || !FitsInPacket(cmd))
             {
                 return null;
             }
@@ -5007,6 +5007,21 @@ namespace nanoFramework.Tools.Debugger
             };
 
             return PerformSyncRequest(Commands.c_Monitor_QueryConfiguration, 0, cmd);
+        }
+
+        // the device drops a request with a payload larger than its packet size
+        private bool FitsInPacket(object cmd)
+        {
+            int size = CreateConverter().Serialize(cmd).Length;
+
+            if (size <= WireProtocolPacketSize)
+            {
+                return true;
+            }
+
+            Debug.WriteLine($"{cmd.GetType().Name} takes {size} bytes, over the {WireProtocolPacketSize} bytes packet size of the device.");
+
+            return false;
         }
 
         public int GetPacketMaxLength(Commands.OverheadBase cmd)
